@@ -148,6 +148,7 @@ function finish() {
   go.disabled = false;
   for (const el of [
     sample,
+    $<HTMLButtonElement>("tryPaste"),
     $<HTMLButtonElement>("paste"),
     $<HTMLButtonElement>("upload"),
   ])
@@ -184,6 +185,7 @@ function migrate() {
   for (const el of [
     go,
     sample,
+    $<HTMLButtonElement>("tryPaste"),
     $<HTMLButtonElement>("paste"),
     $<HTMLButtonElement>("upload"),
   ])
@@ -307,6 +309,8 @@ function render() {
   if (!go.disabled)
     go.innerHTML = report ? icon("rotate-ccw") + "Reset" : "Preview migration";
   go.classList.toggle("reset", !!report);
+  $("tryExample").textContent =
+    sample.value === "custom" ? "Back to your code" : "Try the example";
   $<HTMLButtonElement>("mapping").disabled = go.disabled;
   $("stat").textContent = report
     ? report.changed +
@@ -604,9 +608,9 @@ $("tgzUrl").textContent = new URL(
 ).href;
 $("copyCli").onclick = () =>
   copy(
-    $("cliCode").textContent ?? "",
+    $("cliSetup").textContent ?? "",
     $("copyCli"),
-    "Commands copied",
+    "Install and audit commands copied",
     "Copy unavailable. Select the commands instead.",
   );
 $("lemon").innerHTML = lemonArt;

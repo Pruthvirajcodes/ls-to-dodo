@@ -1,6 +1,6 @@
 # ls-to-dodo
 
-Find what your code needs to move from Lemon Squeezy to Dodo Payments. ls-to-dodo scans a repo and lists, by file and line, each Lemon Squeezy call, webhook handler and payment link with what it needs on Dodo. Where server-side TypeScript follows a pattern it knows, it drafts the edit as a patch for you to review.
+Audit your code before switching from Lemon Squeezy to Dodo Payments. ls-to-dodo scans your app for checkout calls, webhooks and payment links to update. You get a checklist with file names and line numbers, plus a patch for supported server-side TypeScript.
 
 The audit is the main result. On the bundled Next.js example the tool edits 5 files and lists 16 things to check. On Lemon Squeezy's own [nextjs-billing](https://github.com/lmsqueezy/nextjs-billing/tree/5ddd768) example it scanned 55 files, flagged 15 for manual work and drafted no edits, because that app picks the variant at runtime and checks webhook signatures in its own way.
 

@@ -20,7 +20,7 @@
     />
     <meta
       property="og:description"
-      content="Lists every Lemon Squeezy call, webhook and payment link in your repo with what it needs on Dodo Payments. Drafts a patch for the TypeScript it can rewrite. Runs locally, no API keys."
+      content="Find Lemon Squeezy checkout calls, webhooks and payment links to update for Dodo Payments. Get a local audit and suggested edits for supported TypeScript. No API keys needed."
     />
     <meta
       property="og:image"
@@ -70,16 +70,13 @@
       <section class="hero">
         <div class="pitch">
           <h1>
-            Find what your code needs to move from Lemon Squeezy to Dodo
-            Payments.
+            Audit your code before switching from Lemon Squeezy to Dodo Payments.
           </h1>
           <p class="lede">
-            Both services run checkout, subscriptions and sales tax for software
-            products, but their SDKs and webhooks differ.
-            <b>ls-to-dodo</b> scans your repo and lists, by file and line, each
-            Lemon Squeezy call, webhook handler and payment link with what it
-            needs on Dodo. Where your TypeScript follows a pattern it knows, it
-            drafts the edit as a patch for you to review.
+            Importing your products into Dodo leaves your checkout pointing at
+            Lemon Squeezy. <b>ls-to-dodo</b> scans your app for checkout calls,
+            webhooks and payment links to update. You get a checklist with file
+            names and line numbers, plus suggested edits for supported TypeScript.
           </p>
           <div class="actions">
             <button class="primary" id="tryExample">Try the example</button>
@@ -144,8 +141,8 @@
       <section class="sec" id="fit">
         <h2>A switch has three parts. This tool covers the code.</h2>
         <p class="intro">
-          <b>ls-to-dodo</b> is an independent project. It works next to Dodo's
-          own tools and replaces neither of them.
+          Use Dodo's tools to transfer records and subscriptions.
+          <b>ls-to-dodo</b> helps you update the app that handles them.
         </p>
         <table class="parts">
           <thead>
@@ -197,8 +194,8 @@
                   target="_blank"
                   rel="noopener"
                   >Dodo's subscription migration</a
-                >, run with their support team. Cards move between processors in
-                an encrypted export.
+                >, coordinated with their support team. Some customers may need
+                to enter their payment details again.
               </td>
               <td data-label="Needs">
                 A finished Dodo integration, which is the code part
@@ -264,9 +261,9 @@
             rel="noopener"
             >nextjs-billing</a
           >
-          example shows the other end. The tool scanned 55 files, flagged 15 for
-          manual work and drafted no edits, because that app picks the variant
-          at runtime and checks webhook signatures in its own way.
+          example illustrates why. The tool scanned 55 files, flagged 15 for
+          review and proposed no edits. The app picks the variant at runtime
+          and uses custom webhook verification.
         </p>
         <div class="scope">
           <div class="drafted">
@@ -320,7 +317,7 @@
                 subscriptions or money move.
               </li>
               <li>
-                Changes on disk, unless you run the CLI with
+                Edits to your source files, unless you run the CLI with
                 <code>--write</code>
               </li>
               <li>
@@ -331,7 +328,7 @@
           </div>
         </div>
         <p class="after">
-          A patch edits your routes in place. Before you deploy it, keep the
+          Applying a patch edits your routes in place. Keep the
           Lemon Squeezy webhook route live next to a new Dodo route until every
           subscription has moved, and map each variant ID to the Dodo product
           with the same price and billing interval. The
@@ -349,38 +346,39 @@
           <h2>Run it on a whole repo</h2>
           <p class="intro">
             The CLI does the same scan from your terminal. It follows
-            <code>.gitignore</code>, has no file limit and writes nothing unless
-            you pass <code>--write</code>. It needs Node 22 or later.
+            <code>.gitignore</code> and only edits source files when you pass
+            <code>--write</code>. Run the first three commands from your app's
+            root with Node 22 or later.
           </p>
           <p class="intro">
-            When there is no patch to apply, <code>--prompt</code> is the useful
-            output. It turns your audit into a runbook for Claude Code, Codex or
-            Cursor, with file paths, line numbers and cutover rules and without
-            your source code.
+            Even if there are no suggested edits, <code>--prompt</code> turns
+            the audit into instructions for Claude Code, Codex or Cursor.
+            To match prices, you can also
+            <a href="https://github.com/Pruthvirajcodes/ls-to-dodo#map-the-right-price"
+              >map variant IDs to Dodo products</a
+            > in <code>ids.json</code>.
           </p>
           <a class="ghost download" href="./ls-to-dodo.tgz" download
             ><i data-lucide="download"></i>Download ls-to-dodo.tgz</a
           >
         </div>
         <div class="term">
-          <button id="copyCli"><i data-lucide="clipboard"></i>Copy</button>
+          <button id="copyCli"><i data-lucide="clipboard"></i>Copy setup</button>
           <pre
             id="cliCode"
             tabindex="0"
             aria-label="CLI commands"
-          ><span class="c"># from the root of the app you want to audit</span>
-curl -LO <span id="tgzUrl">https://pruthvii.com/ls-to-dodo/ls-to-dodo.tgz</span>
+          ><span class="c"># Install and audit</span>
+<span id="cliSetup">curl -fsSLO <span id="tgzUrl">https://pruthvii.com/ls-to-dodo/ls-to-dodo.tgz</span>
 npm install --no-save ./ls-to-dodo.tgz
+npx ls-to-dodo . --audit</span>
 
-<span class="c"># the audit only</span>
-npx ls-to-dodo . --audit
+<span class="c"># Optional instructions for your coding agent</span>
+npx ls-to-dodo . --prompt-out MIGRATE.md
 
-<span class="c"># the patch. ids.json maps variant IDs to Dodo products</span>
+<span class="c"># If you have a variant map, preview and check the patch</span>
 npx ls-to-dodo . --map ids.json &gt; dodo.patch
-git apply --check dodo.patch
-
-<span class="c"># a runbook for your coding agent</span>
-npx ls-to-dodo . --prompt-out MIGRATE.md</pre>
+if [ -s dodo.patch ]; then git apply --check dodo.patch; fi</pre>
         </div>
       </section>
     </main>
