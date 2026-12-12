@@ -1,16 +1,18 @@
 # ls-to-dodo
 
-Preview a patch that switches your TypeScript app from Lemon Squeezy to Dodo Payments. Review changes to checkout, subscriptions and webhooks side by side. The audit flags code that needs a manual decision.
+Find what your code needs to move from Lemon Squeezy to Dodo Payments. ls-to-dodo scans a repo and lists, by file and line, each Lemon Squeezy call, webhook handler and payment link with what it needs on Dodo. Where server-side TypeScript follows a pattern it knows, it drafts the edit as a patch for you to review.
 
-The browser and CLI both run locally, without payment credentials. For products and customers, use Dodo's separate [data migration tool](https://github.com/dodopayments/dodo-migrate).
+The audit is the main result. On the bundled Next.js example the tool edits 5 files and lists 16 things to check. On Lemon Squeezy's own [nextjs-billing](https://github.com/lmsqueezy/nextjs-billing/tree/5ddd768) example it scanned 55 files, flagged 15 for manual work and drafted no edits, because that app picks the variant at runtime and checks webhook signatures in its own way.
 
-[**Try the browser tool**](https://pruthvii.com/ls-to-dodo/) · [Download the CLI](https://pruthvii.com/ls-to-dodo/ls-to-dodo.tgz)
+The browser and CLI both run locally, without payment credentials. This is an independent project and it covers code only. Dodo's [dodo-migrate](https://github.com/dodopayments/dodo-migrate) copies products, customers, discount codes and license keys. [Dodo's subscription migration](https://docs.dodopayments.com/miscellaneous/subscription-migration) moves active subscriptions and saved cards.
 
-[![Next.js checkout diff showing createCheckout replaced by checkoutSessions.create](docs/checkout-diff.png)](https://pruthvii.com/ls-to-dodo/)
+[**Try it in the browser**](https://pruthvii.com/ls-to-dodo/) · [Download the CLI](https://pruthvii.com/ls-to-dodo/ls-to-dodo.tgz)
+
+[![Side-by-side diff of a Next.js checkout route, Lemon Squeezy on the left and Dodo Payments on the right](docs/checkout-diff.png)](https://pruthvii.com/ls-to-dodo/)
 
 ## Try the example
 
-Open the [demo](https://pruthvii.com/ls-to-dodo/) and click **Migrate to Dodo**. The [Next.js example](fixtures/saas) changes five files. Switch to **Digital storefront** to see why the audit skips the license handler.
+Open the [demo](https://pruthvii.com/ls-to-dodo/) and click **Try the example**. The [Next.js example](fixtures/saas) changes five files. Switch to **Digital storefront** to see why the audit skips the license handler.
 
 To run the same demo locally, install [Bun](https://bun.sh/) and run these commands.
 
@@ -89,7 +91,7 @@ Check price, currency, billing interval and mode for each variant. A product can
 | Awaited checkout assigned to a local const | Create a checkout session with quantity one. Map customer email, name, flat metadata and return URL. Guard the nullable checkout URL. |
 | Subscription status, cancellation, customer portal | Retrieve status, schedule cancellation at renewal or create a portal session with a configured Dodo ID. For database records, resolve IDs into `dodoCustomerId` or `dodoSubscriptionId` first. |
 | [Signed POST route](fixtures/saas/app/api/webhook/route.ts) | Match the raw body, HMAC guard, parse and switch together. Verify locally with `standardwebhooks` and use the Dodo event type. A webhook-only service needs just the signing key. Keep custom verification and unrecognized payloads for review. |
-| Unsupported calls, dynamic prices, complex error branches, client modules | Leave the whole file unchanged. Check the audit for the line and reason. |
+| Unsupported calls, JavaScript modules, dynamic prices, complex error branches, client modules | Leave the whole file unchanged. Check the audit for the line and reason. |
 
 **Edit** means the patch changes code. **Check** marks a behavior to verify after an edit. **Review** leaves that file untouched. The CLI accepts a directory or a single file. Single-file patches are relative to its containing directory and leave dependencies alone. Directory scans respect ignore files, skip symlinks and build directories, and never edit secret files. It binds names per module. It doesn't resolve re-exports across a project, execute business logic or prove runtime equivalence.
 

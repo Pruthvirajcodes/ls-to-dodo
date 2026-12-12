@@ -5,7 +5,6 @@ import "./style.css";
 import {
   createIcons,
   ArrowRight,
-  ArrowUpRight,
   Clipboard,
   SquareTerminal,
   ChevronDown,
@@ -27,12 +26,11 @@ import {
 } from "lucide";
 import type { Report, Input } from "../src/migrate";
 import { events, reviewEvents } from "../src/events";
-import { art } from "./art";
+import { birdArt, lemonArt } from "./art";
 import { escape as esc, viewer } from "./viewer";
 
 const icons = {
   ArrowRight,
-  ArrowUpRight,
   Clipboard,
   SquareTerminal,
   ChevronDown,
@@ -70,7 +68,7 @@ let inputs: Input[] = [],
   map = "",
   index = 0,
   report: Report | undefined,
-  tab = "Code",
+  tab = "Diff",
   worker: Worker | undefined;
 const completed = new Set<string>();
 desk.addEventListener("change", (e) => {
@@ -80,12 +78,37 @@ desk.addEventListener("change", (e) => {
     else completed.delete(key.value);
   }
 });
+const showWorkspace = () =>
+  workspace.scrollIntoView({
+    block: "start",
+    behavior: matchMedia("(prefers-reduced-motion: reduce)").matches
+      ? "auto"
+      : "smooth",
+  });
 let toastTimer: number;
 function toast(text: string) {
   $("toast").hidden = false;
   $("toast").textContent = text;
   window.clearTimeout(toastTimer);
   toastTimer = window.setTimeout(() => ($("toast").hidden = true), 3800);
+}
+function copy(text: string, from: HTMLElement, done: string, failed: string) {
+  const fallback = () => {
+    const area = document.createElement("textarea");
+    area.value = text;
+    area.style.cssText = "position:fixed;inset:0;opacity:0";
+    document.body.append(area);
+    area.select();
+    try {
+      toast(document.execCommand("copy") ? done : failed);
+    } finally {
+      area.remove();
+      from.focus();
+    }
+  };
+  if (navigator.clipboard)
+    navigator.clipboard.writeText(text).then(() => toast(done), fallback);
+  else fallback();
 }
 function loadExample() {
   const base = "../fixtures/" + sample.value + "/";
@@ -100,7 +123,7 @@ function reset() {
   completed.clear();
   report = undefined;
   index = 0;
-  tab = "Code";
+  tab = "Diff";
   render();
 }
 function custom(source: Input[], ids: string) {
@@ -144,20 +167,19 @@ function migrate() {
           0,
           report?.files.findIndex((f) => f.before !== f.after) ?? 0,
         );
-        tab = report?.changed ? "Code" : "Audit";
+        tab = report?.changed ? "Diff" : "Audit";
       }
       finish();
-      if (report)
-        workspace.scrollIntoView({ block: "start", behavior: "smooth" });
+      if (report) showWorkspace();
     };
     worker.onerror = () => {
-      toast("Migration failed. Try reloading or run the CLI.");
+      toast("The preview failed. Reload the page or run the CLI.");
       worker?.terminate();
       worker = undefined;
       finish();
     };
   }
-  go.textContent = "Analyzing…";
+  go.textContent = "Scanning…";
   $<HTMLButtonElement>("mapping").disabled = true;
   for (const el of [
     go,
@@ -242,9 +264,11 @@ function panel(r: Report) {
     );
   return (
     "<h2>Migration audit</h2>" +
-    (r.files.length
-      ? "<p>Dodo throws on API errors. Install dependencies and verify each change in test mode.</p>"
-      : "<p>No Lemon Squeezy integration detected. Try a TypeScript file with a named SDK import or webhook handler.</p>") +
+    (!r.files.length
+      ? "<p>No Lemon Squeezy code found. Try a file that imports the Lemon Squeezy SDK or handles its webhooks.</p>"
+      : r.changed
+        ? "<p><b>edit</b> is in the patch. <b>check</b> is behavior to verify after you apply it. <b>review</b> means the file was left alone for you to port. Dodo throws on API errors, so test each change in test mode.</p>"
+        : "<p>Nothing here matched a pattern the tool rewrites, so there is no patch. Each <b>review</b> note is a place to port by hand. The Agent Prompt tab turns this list into a runbook for a coding agent.</p>") +
     r.files
       .map(
         (f, fileIndex) =>
@@ -262,9 +286,9 @@ function panel(r: Report) {
                 n.kind +
                 '"><b>' +
                 n.kind +
-                " · " +
+                "<i>" +
                 n.line +
-                "</b><span>" +
+                "</i></b><span>" +
                 esc(n.message) +
                 "</span>" +
                 icon("arrow-right") +
@@ -281,25 +305,23 @@ function render() {
   const diff = report?.files[index];
   const expanded = workspace.classList.contains("expanded");
   if (!go.disabled)
-    go.innerHTML = report
-      ? icon("rotate-ccw") + "Reset"
-      : "Migrate to Dodo " + icon("arrow-right");
+    go.innerHTML = report ? icon("rotate-ccw") + "Reset" : "Preview migration";
   go.classList.toggle("reset", !!report);
   $<HTMLButtonElement>("mapping").disabled = go.disabled;
   $("stat").textContent = report
     ? report.changed +
-      " changed · " +
+      " edited, " +
       report.review +
-      " skipped · " +
+      " to review, " +
       report.checks +
       (report.checks === 1 ? " check" : " checks")
     : inputs.length +
       (inputs.length === 1 ? " file" : " files") +
-      (map ? " · Map loaded" : "");
+      (map ? ", map loaded" : "");
   const nav = report
     ? '<div class="nav">' +
       Object.entries({
-        Code: "file-diff",
+        Diff: "file-diff",
         Audit: "list-checks",
         Events: "webhook",
         Environment: "key-round",
@@ -357,7 +379,7 @@ function render() {
     icon(expanded ? "minimize-2" : "maximize-2") +
     "</button>";
   const view =
-    tab === "Code" && f
+    tab === "Diff" && f
       ? '<div class="editor"><aside><div class="bar">Files</div>' +
         list +
         '</aside><div class="pane"><div class="bar">' +
@@ -365,6 +387,7 @@ function render() {
         "<span>" +
         esc(f.path) +
         "</span>" +
+        (report ? "" : "<em>before<span>, Lemon Squeezy</span></em>") +
         zoom +
         "</div>" +
         (diff && diff.before === f.before && diff.after === f.before
@@ -394,7 +417,7 @@ desk.addEventListener("click", (e) => {
   if (!el) return;
   if (el.dataset.jump !== undefined) {
     index = Number(el.dataset.jump);
-    tab = "Code";
+    tab = "Diff";
     render();
     const target = desk.querySelector<HTMLElement>(
       '[data-old="' + el.dataset.line + '"]',
@@ -418,29 +441,12 @@ desk.addEventListener("click", (e) => {
     desk.querySelector(".scroll,.details")?.scrollTo(0, y);
     return;
   } else if (el.id === "copyPrompt" && report) {
-    const text = agentPrompt(report);
-    const fallback = () => {
-      const area = document.createElement("textarea");
-      area.value = text;
-      area.style.cssText = "position:fixed;inset:0;opacity:0";
-      desk.append(area);
-      area.select();
-      try {
-        toast(
-          document.execCommand("copy")
-            ? "Agent prompt copied"
-            : "Copy unavailable. Download SKILL.md instead.",
-        );
-      } finally {
-        area.remove();
-        el.focus();
-      }
-    };
-    if (navigator.clipboard)
-      navigator.clipboard
-        .writeText(text)
-        .then(() => toast("Agent prompt copied"), fallback);
-    else fallback();
+    copy(
+      agentPrompt(report),
+      el,
+      "Agent prompt copied",
+      "Copy unavailable. Download SKILL.md instead.",
+    );
     return;
   } else if (["save", "template", "skill"].includes(el.id) && report) {
     const template = el.id === "template";
@@ -483,7 +489,6 @@ document.addEventListener("keydown", (e) => {
   }
 });
 
-$("cli").onclick = () => $<HTMLDialogElement>("install").showModal();
 const mapDialog = $<HTMLDialogElement>("mapDialog");
 const mapText = $<HTMLTextAreaElement>("mapText");
 $("mapping").onclick = () => {
@@ -503,7 +508,6 @@ mapDialog.querySelector("form")!.onsubmit = (e) => {
   migrate();
 };
 mapText.oninput = () => mapText.setCustomValidity("");
-$("guide").onclick = () => $<HTMLDialogElement>("help").showModal();
 $("paste").onclick = () => dialog.showModal();
 document
   .querySelectorAll("[data-close]")
@@ -588,6 +592,24 @@ for (const [button, input] of [
 }
 go.onclick = () => (report ? reset() : migrate());
 sample.onchange = loadExample;
-$("pixel").innerHTML = art;
+$("tryExample").onclick = () => {
+  showWorkspace();
+  if (!report && !go.disabled) migrate();
+};
+$("tryPaste").onclick = () => dialog.showModal();
+// Show the download URL for wherever this copy of the page is served.
+$("tgzUrl").textContent = new URL(
+  "ls-to-dodo.tgz",
+  location.href.split(/[?#]/)[0],
+).href;
+$("copyCli").onclick = () =>
+  copy(
+    $("cliCode").textContent ?? "",
+    $("copyCli"),
+    "Commands copied",
+    "Copy unavailable. Select the commands instead.",
+  );
+$("lemon").innerHTML = lemonArt;
+$("bird").innerHTML = birdArt;
 loadExample();
 matchMedia("(max-width: 760px)").addEventListener("change", render);

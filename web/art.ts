@@ -59,28 +59,41 @@ const palette: Record<string, string> = {
   w: "#fffef9",
   s: "#dcded6",
 };
-function sprite(rows: string[], x: number, y: number) {
-  return rows
-    .map((row, j) =>
-      row
-        .split("")
-        .map((p, i) =>
-          p === " "
-            ? ""
-            : '<rect x="' +
-              (x + i) +
-              '" y="' +
-              (y + j) +
-              '" width="1" height="1" fill="' +
-              palette[p] +
-              '"/>',
-        )
-        .join(""),
-    )
-    .join("");
+// Merge each run of one colour into a single rect to keep the DOM small.
+function sprite(rows: string[], scale: number) {
+  const width = Math.max(...rows.map((row) => row.length));
+  let rects = "";
+  rows.forEach((row, y) => {
+    for (let x = 0; x < row.length;) {
+      let end = x + 1;
+      while (end < row.length && row[end] === row[x]) end++;
+      if (row[x] !== " ")
+        rects +=
+          '<rect x="' +
+          x +
+          '" y="' +
+          y +
+          '" width="' +
+          (end - x) +
+          '" height="1" fill="' +
+          palette[row[x]] +
+          '"/>';
+      x = end;
+    }
+  });
+  return (
+    '<svg viewBox="0 0 ' +
+    width +
+    " " +
+    rows.length +
+    '" width="' +
+    width * scale +
+    '" height="' +
+    rows.length * scale +
+    '" shape-rendering="crispEdges">' +
+    rects +
+    "</svg>"
+  );
 }
-export const art =
-  '<svg viewBox="0 0 88 37" shape-rendering="crispEdges"><path fill="#dfe3db" d="M4 30h14v1H4zM50 33h33v1H50z"/>' +
-  sprite(lemon, 2, 9) +
-  sprite(bird, 47, 2) +
-  '<path fill="#262826" d="M23 20h3v1h-3zm5 0h3v1h-3zm5 0h3v1h-3zm5 0h3v1h-3zm-1-3h2v1h1v1h1v1h1v1h-1v1h-1v1h-1v1h-2v-1h1v-1h1v-3h-1v-1h-1z"/><path fill="#96be33" d="M39 6h1v2h2v1h-2v2h-1V9h-2V8h2zM77 5h1v1h1v1h-1v1h-1V7h-1V6h1z"/></svg>';
+export const lemonArt = sprite(lemon, 3);
+export const birdArt = sprite(bird, 3);
