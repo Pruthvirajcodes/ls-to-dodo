@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="description"
+      content="Preview a TypeScript migration from Lemon Squeezy to Dodo Payments. Inspect the patch, webhook events and environment changes locally."
+    />
+    <title>ls-to-dodo · Lemon Squeezy to Dodo Payments</title>
+    <link rel="icon" href="/mark.svg" />
+  </head>
+  <body>
+    <header>
+      <div class="wrap">
+        <a class="brand" href="./"
+          ><img src="/mark.svg" width="32" height="32" alt="" /> ls-to-dodo</a
+        >
+        <button id="guide" aria-label="How it works">
+          How it works <i data-lucide="arrow-up-right"></i>
+        </button>
+        <button class="command" id="cli" aria-label="Get the ls-to-dodo CLI">
+          <span>$</span> npx ls-to-dodo <i data-lucide="download"></i>
+        </button>
+      </div>
+    </header>
+    <main class="wrap">
+      <section class="hero">
+        <h1>
+          <span>dodo-migrate moves your data.</span><br />ls-to-dodo moves your
+          code.
+        </h1>
+        <div id="pixel" aria-hidden="true"></div>
+      </section>
+      <section class="workspace" aria-label="Code migrator">
+        <div class="tools">
+          <label class="select"
+            ><i data-lucide="folder-git-2"></i>
+            <select id="sample" aria-label="Example codebase">
+              <option value="saas">Next.js App Router</option>
+              <option value="store">Digital storefront</option>
+            </select>
+            <i data-lucide="chevron-down"></i>
+          </label>
+          <button id="paste"><i data-lucide="clipboard"></i>Paste code</button>
+          <button id="upload"><i data-lucide="upload"></i>Upload files</button>
+          <input
+            hidden
+            type="file"
+            id="files"
+            multiple
+            accept=".ts,.tsx,.mts,.cts,.json"
+          />
+          <button id="go" class="primary">
+            Migrate to Dodo <i data-lucide="arrow-right"></i>
+          </button>
+        </div>
+        <div id="desk"></div>
+        <div class="status">
+          <span
+            ><i data-lucide="lock-keyhole"></i> Runs locally in your
+            browser</span
+          ><span id="stat" role="status"></span>
+        </div>
+      </section>
+      <footer>
+        Independent migration tool
+        <a
+          href="https://github.com/dodopayments/dodo-migrate"
+          target="_blank"
+          rel="noopener"
+          >Data migration guide <i data-lucide="arrow-up-right"></i
+        ></a>
+      </footer>
+    </main>
+    <dialog id="input">
+      <form>
+        <div class="heading">
+          <h2>Paste TypeScript</h2>
+          <button aria-label="Close" type="button" data-close>
+            <i data-lucide="x"></i>
+          </button>
+        </div>
+        <textarea
+          required
+          id="code"
+          aria-label="TypeScript"
+          spellcheck="false"
+          placeholder='import { createCheckout } from "@lemonsqueezy/lemonsqueezy.js";'
+        ></textarea>
+        <label
+          >Variant map <span>(optional JSON)</span>
+          <textarea
+            id="ids"
+            aria-label="Variant map"
+            spellcheck="false"
+            placeholder='{"481205":"pdt_ProMonthly"}'
+          ></textarea>
+        </label>
+        <button class="primary">
+          Migrate to Dodo <i data-lucide="arrow-right"></i>
+        </button>
+      </form>
+    </dialog>
+    <dialog id="help">
+      <div class="heading">
+        <h2>How it works</h2>
+        <button aria-label="Close" data-close><i data-lucide="x"></i></button>
+      </div>
+      <p>
+        Run
+        <a href="https://github.com/dodopayments/dodo-migrate">dodo-migrate</a>
+        to move products and customers. This tool reads TypeScript and generates
+        a patch for the code that calls Lemon Squeezy.
+      </p>
+      <h3>Install the local CLI</h3>
+      <p>
+        <a href="/ls-to-dodo.tgz" download>Download ls-to-dodo.tgz</a> into your
+        repository. Use Node 22 or later.
+      </p>
+      <pre>npm install --no-save ./ls-to-dodo.tgz</pre>
+      <h3>Preview a repository</h3>
+      <pre>
+npx ls-to-dodo . --map ids.json &gt; dodo.patch
+git apply --check dodo.patch</pre>
+      <p>
+        Map checkout variant IDs to Dodo product IDs in <code>ids.json</code>.
+        Upload it alongside your source files to try your own mapping.
+      </p>
+      <pre>{"481205": "pdt_ProMonthly"}</pre>
+      <h3>Apply after review</h3>
+      <pre>npx ls-to-dodo . --map ids.json --write</pre>
+      <p>
+        Install dependencies, set the new keys and verify checkout and webhook
+        delivery in test mode. Dodo API errors throw. Check access rules and
+        existing customer IDs before switching traffic.
+      </p>
+    </dialog>
+    <div id="toast" role="status" hidden></div>
+    <script type="module" src="/main.ts"></script>
+  </body>
+</html>

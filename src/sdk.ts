@@ -1,0 +1,360 @@
+import ts from "typescript";
+import { type Source, expect, pathOf, access, envName, sdk } from "./ast";
+import type { Mapping } from "./mapping";
+
+function fields(n: ts.Expression | undefined, allowed: string[]) {
+  const result = new Map<string, ts.Expression>();
+  if (!n) return result;
+  expect(
+    ts.isObjectLiteralExpression(n),
+    "Inline checkout options to check their values.",
+  );
+  for (const p of n.properties) {
+    expect(
+      (ts.isPropertyAssignment(p) || ts.isShorthandPropertyAssignment(p)) &&
+        (ts.isIdentifier(p.name) || ts.isStringLiteral(p.name)),
+      "Review computed or spread options.",
+    );
+    const key = p.name.text;
+    expect(
+      allowed.includes(key) && !result.has(key),
+      "Review option “" + key + "” before switching SDKs.",
+    );
+    result.set(key, ts.isPropertyAssignment(p) ? p.initializer : p.name);
+  }
+  return result;
+}
+
+function checkout(
+  s: Source,
+  call: ts.CallExpression,
+  map: Mapping,
+  client: string,
+) {
+  const [store, variant, options] = call.arguments;
+  expect(
+    call.arguments.length >= 2 &&
+      call.arguments.length <= 3 &&
+      (ts.isStringLiteral(store) ||
+        ts.isNumericLiteral(store) ||
+        envName(store)?.endsWith("_STORE_ID") ||
+        ts.isIdentifier(store)),
+    "Review the checkout store and arguments.",
+  );
+  let product: string;
+  if (ts.isStringLiteral(variant) || ts.isNumericLiteral(variant)) {
+    const target = map.get(variant.text);
+    expect(
+      target,
+      "Link variant " +
+        variant.text +
+        " to a pdt_ ID in --map. Product IDs alone cannot identify a variant.",
+    );
+    product = JSON.stringify(target);
+  } else {
+    const key = envName(variant);
+    expect(
+      key && /_VARIANT_ID$/.test(key),
+      "Map the dynamic variant to a Dodo product before checkout.",
+    );
+    const target = key
+      .replace(/^LEMON_?SQUEEZY_/, "DODO_PAYMENTS_")
+      .replace(/VARIANT_ID$/, "PRODUCT_ID");
+    product = "process.env." + target + "!";
+    s.env.add(target);
+  }
+  const opts = fields(options, ["checkoutData", "productOptions"]);
+  const data = fields(opts.get("checkoutData"), ["email", "name", "custom"]);
+  const redirect = fields(opts.get("productOptions"), ["redirectUrl"]).get(
+    "redirectUrl",
+  );
+  const pairs = [
+    "product_cart: [{ product_id: " + product + ", quantity: 1 }]",
+  ];
+  const email = data.get("email"),
+    name = data.get("name"),
+    custom = data.get("custom");
+  expect(!name || email, "Dodo needs a customer email with a name.");
+  for (const value of [email, name, redirect]) {
+    if (value)
+      expect(
+        ts.isStringLiteralLike(value) ||
+          ts.isTemplateExpression(value) ||
+          ts.isIdentifier(value) ||
+          ts.isPropertyAccessExpression(value) ||
+          ts.isNonNullExpression(value),
+        "Check checkout field types and evaluation order.",
+      );
+  }
+  if (email)
+    pairs.push(
+      "customer: { email: " +
+        email.getText() +
+        (name ? ", name: " + name.getText() : "") +
+        " }",
+    );
+  if (custom) {
+    expect(
+      ts.isObjectLiteralExpression(custom) &&
+        custom.properties.every((p) => {
+          if (ts.isShorthandPropertyAssignment(p)) return true;
+          if (!ts.isPropertyAssignment(p) || ts.isComputedPropertyName(p.name))
+            return false;
+          const v = p.initializer;
+          return (
+            ts.isIdentifier(v) ||
+            ts.isPropertyAccessExpression(v) ||
+            ts.isStringLiteralLike(v) ||
+            ts.isNumericLiteral(v) ||
+            v.kind === ts.SyntaxKind.TrueKeyword ||
+            v.kind === ts.SyntaxKind.FalseKeyword
+          );
+        }),
+      "Dodo metadata must be flat strings, numbers or booleans.",
+    );
+    pairs.push("metadata: " + custom.getText());
+    s.note(
+      custom,
+      "Confirm metadata values are strings, numbers or booleans.",
+      "check",
+    );
+  }
+  if (redirect) {
+    pairs.push("return_url: " + redirect.getText());
+    s.note(
+      redirect,
+      "Handle unsuccessful returns too. Grant access only after a verified payment.",
+      "check",
+    );
+  }
+  const indent = " ".repeat(
+    s.file.getLineAndCharacterOfPosition(
+      call.parent.parent.parent.parent.getStart(),
+    ).character,
+  );
+  return (
+    client +
+    ".checkoutSessions.create({\n" +
+    pairs.map((p) => indent + "  " + p + ",").join("\n") +
+    "\n" +
+    indent +
+    "})"
+  );
+}
+
+function rewriteResult(
+  s: Source,
+  call: ts.CallExpression,
+  method: string,
+  replacement: string,
+) {
+  const parent = call.parent;
+  expect(
+    ts.isAwaitExpression(parent),
+    "Await the SDK call directly before migration.",
+  );
+  if (method === "cancelSubscription") {
+    expect(
+      ts.isExpressionStatement(parent.parent),
+      "Review how the cancellation result is used.",
+    );
+  } else {
+    const decl = parent.parent;
+    expect(
+      ts.isVariableDeclaration(decl) &&
+        !decl.type &&
+        ts.isVariableDeclarationList(decl.parent) &&
+        !!(decl.parent.flags & ts.NodeFlags.Const) &&
+        decl.parent.declarations.length === 1 &&
+        ts.isVariableStatement(decl.parent.parent) &&
+        !decl.parent.parent.modifiers,
+      "Use a local const for the awaited SDK response.",
+    );
+    let result: ts.Identifier,
+      prefix = "data.data.";
+    if (ts.isObjectBindingPattern(decl.name)) {
+      const [binding] = decl.name.elements;
+      expect(
+        decl.name.elements.length === 1 &&
+          ts.isIdentifier(binding.name) &&
+          !binding.initializer &&
+          !binding.dotDotDotToken &&
+          (binding.propertyName ?? binding.name).getText() === "data",
+        "Review destructuring and error handling. Dodo throws on API errors.",
+      );
+      result = binding.name;
+      s.replace(decl.name, result.text);
+      prefix = "data.";
+    } else {
+      expect(ts.isIdentifier(decl.name), "Review result binding.");
+      result = decl.name;
+    }
+    const refs = s.refs(result);
+    expect(refs.length, "Check the unused SDK result.");
+    for (const ref of refs) {
+      const expr = access(ref);
+      const field = pathOf(expr).slice(result.text.length + 1);
+      if (method === "createCheckout" && field === prefix + "attributes.url")
+        s.replace(expr, result.text + ".checkout_url");
+      else if (
+        method === "getCustomer" &&
+        field === prefix + "attributes.urls.customer_portal"
+      )
+        s.replace(expr, result.text + ".link");
+      else if (
+        method === "getSubscription" &&
+        field === prefix + "attributes.status"
+      ) {
+        expect(
+          ts.isReturnStatement(expr.parent),
+          "Review subscription status comparisons. Trial, unpaid and cancellation states differ.",
+        );
+        s.replace(expr, result.text + ".status");
+        s.note(
+          expr,
+          "Compare Dodo states (pending, active, on_hold, past_due, paused, failed, cancelled, expired) with your access rules.",
+          "check",
+        );
+      } else
+        expect(
+          false,
+          "Review " +
+            method +
+            " response and error handling. Dodo throws on API errors.",
+        );
+    }
+    if (method === "createCheckout") {
+      const stmt = decl.parent.parent;
+      const indent = " ".repeat(
+        s.file.getLineAndCharacterOfPosition(stmt.getStart()).character,
+      );
+      s.edits.push({
+        start: stmt.end,
+        end: stmt.end,
+        text:
+          s.nl +
+          indent +
+          "if (!" +
+          result.text +
+          '.checkout_url) throw new Error("Missing Dodo checkout URL");',
+      });
+    }
+  }
+  s.replace(call, replacement);
+}
+
+export function migrateSdk(
+  s: Source,
+  imports: ts.ImportDeclaration[],
+  map: Mapping,
+  client: string,
+) {
+  let used = false,
+    removedSetup = false;
+  for (const imp of imports) {
+    const bindings = imp.importClause?.namedBindings;
+    expect(
+      bindings &&
+        ts.isNamedImports(bindings) &&
+        !imp.importClause?.name &&
+        !imp.importClause?.isTypeOnly,
+      "Use named SDK imports or port this import manually.",
+    );
+    for (const spec of bindings.elements) {
+      const method = (spec.propertyName ?? spec.name).text;
+      const refs = s.refs(spec.name);
+      expect(
+        refs.length && !spec.isTypeOnly,
+        "Review unused or type-only SDK import " + method + ".",
+      );
+      for (const id of refs) {
+        const call = id.parent;
+        expect(
+          ts.isCallExpression(call) &&
+            call.expression === id &&
+            !call.typeArguments,
+          "Review indirect SDK usage of " + method + ".",
+        );
+        if (method === "lemonSqueezySetup") {
+          const config = fields(call.arguments[0], ["apiKey"]);
+          const key = config.get("apiKey");
+          expect(
+            call.arguments.length === 1 &&
+              key &&
+              envName(key)?.endsWith("_API_KEY") &&
+              ts.isExpressionStatement(call.parent) &&
+              call.parent.parent === s.file,
+            "Review SDK initialization and how credentials are selected.",
+          );
+          removedSetup = true;
+          s.replace(call.parent, "");
+          s.note(call, "Remove global Lemon Squeezy setup.");
+          continue;
+        }
+        used = true;
+        let replacement: string;
+        if (method === "createCheckout") {
+          expect(
+            ts.isAwaitExpression(call.parent) &&
+              ts.isVariableDeclaration(call.parent.parent),
+            "Assign the awaited checkout to a local const.",
+          );
+          replacement = checkout(s, call, map, client);
+        } else {
+          expect(
+            ["cancelSubscription", "getSubscription", "getCustomer"].includes(
+              method,
+            ),
+            "Port " + method + " manually.",
+          );
+          const arg = call.arguments[0],
+            customer = method === "getCustomer";
+          const key = customer ? "CUSTOMER_ID" : "SUBSCRIPTION_ID";
+          expect(
+            call.arguments.length === 1 &&
+              arg &&
+              envName(arg)?.endsWith("_" + key),
+            "Resolve a Dodo " +
+              (customer ? "customer" : "subscription") +
+              " ID before calling " +
+              method +
+              ".",
+          );
+          const target = envName(arg)!.replace(
+            /^LEMON_?SQUEEZY_/,
+            "DODO_PAYMENTS_",
+          );
+          s.env.add(target);
+          const input = "process.env." + target + "!";
+          if (customer)
+            replacement =
+              client + ".customers.customerPortal.create(" + input + ")";
+          else if (method === "getSubscription")
+            replacement = client + ".subscriptions.retrieve(" + input + ")";
+          else
+            replacement =
+              client +
+              ".subscriptions.update(" +
+              input +
+              ", { cancel_at_next_billing_date: true })";
+        }
+        rewriteResult(s, call, method, replacement);
+        s.note(
+          call,
+          method +
+            " → " +
+            replacement.slice(
+              client.length + 1,
+              replacement.indexOf("(", client.length),
+            ),
+        );
+      }
+    }
+    s.replace(imp, "");
+  }
+  expect(
+    used,
+    "Keep standalone " + sdk + " setup until all callers have moved.",
+  );
+  return removedSetup;
+}

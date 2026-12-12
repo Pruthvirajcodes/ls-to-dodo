@@ -1,0 +1,37 @@
+{
+  "name": "ls-to-dodo",
+  "version": "0.1.0",
+  "description": "Audit and port Lemon Squeezy TypeScript integrations to Dodo Payments.",
+  "type": "module",
+  "bin": {
+    "ls-to-dodo": "dist/cli.js"
+  },
+  "files": ["dist/cli.js"],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "bun run build:cli && vite web",
+    "typecheck": "tsc --noEmit",
+    "build:cli": "bun build src/cli.ts --target=node --packages=external --outdir=dist && chmod +x dist/cli.js && bun pm pack --filename web/public/ls-to-dodo.tgz",
+    "build": "bun run build:cli && vite build web",
+    "test": "bun test test"
+  },
+  "dependencies": {
+    "diff": "^9.0.0",
+    "ignore": "^7.0.17",
+    "typescript": "5.9.3"
+  },
+  "devDependencies": {
+    "@fontsource-variable/geist": "^5.3.1",
+    "@fontsource-variable/geist-mono": "^5.3.1",
+    "@lemonsqueezy/lemonsqueezy.js": "^4.0.0",
+    "@types/bun": "^1.4.5",
+    "dodopayments": "^2.65.0",
+    "highlight.js": "^11.12.0",
+    "lucide": "^1.90.0",
+    "prettier": "^3.10.2",
+    "standardwebhooks": "^1.4.2",
+    "vite": "^8.4.2"
+  }
+}

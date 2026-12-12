@@ -1,0 +1,439 @@
+import { assignment, describeKey } from "../src/environment";
+import "./style.css";
+import {
+  createIcons,
+  ArrowRight,
+  ArrowUpRight,
+  Clipboard,
+  ChevronDown,
+  FolderGit2,
+  Upload,
+  LockKeyhole,
+  X,
+  FileCode2,
+  Download,
+  RotateCcw,
+  Check,
+  Braces,
+  FileDiff,
+  ListChecks,
+  Webhook,
+  KeyRound,
+  Maximize2,
+  Minimize2,
+} from "lucide";
+import type { Report, Input } from "../src/migrate";
+import { events } from "../src/events";
+import { art } from "./art";
+import { escape as esc, viewer } from "./viewer";
+
+const icons = {
+  ArrowRight,
+  ArrowUpRight,
+  Clipboard,
+  ChevronDown,
+  FolderGit2,
+  Upload,
+  LockKeyhole,
+  X,
+  FileCode2,
+  Download,
+  RotateCcw,
+  Check,
+  Braces,
+  FileDiff,
+  ListChecks,
+  Webhook,
+  KeyRound,
+  Maximize2,
+  Minimize2,
+};
+const $ = <T extends HTMLElement = HTMLElement>(id: string) =>
+  document.getElementById(id) as T;
+const icon = (key: string) => '<i data-lucide="' + key + '"></i>';
+const examples = import.meta.glob("../fixtures/**/*.{ts,json}", {
+  eager: true,
+  query: "?raw",
+  import: "default",
+}) as Record<string, string>;
+const sample = $<HTMLSelectElement>("sample"),
+  desk = $("desk"),
+  go = $<HTMLButtonElement>("go"),
+  workspace = document.querySelector(".workspace")!;
+const fileInput = $<HTMLInputElement>("files"),
+  dialog = $<HTMLDialogElement>("input");
+let inputs: Input[] = [],
+  map = "",
+  index = 0,
+  report: Report | undefined,
+  tab = "Code",
+  worker: Worker | undefined;
+const completed = new Set<string>();
+desk.addEventListener("change", (e) => {
+  const key = e.target;
+  if (key instanceof HTMLInputElement && key.type === "checkbox") {
+    if (key.checked) completed.add(key.value);
+    else completed.delete(key.value);
+  }
+});
+let toastTimer: number;
+function toast(text: string) {
+  $("toast").hidden = false;
+  $("toast").textContent = text;
+  window.clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => ($("toast").hidden = true), 3800);
+}
+function loadExample() {
+  const base = "../fixtures/" + sample.value + "/";
+  inputs = Object.entries(examples)
+    .filter(([p]) => p.startsWith(base) && !p.endsWith("ids.json"))
+    .map(([p, before]) => ({ path: p.slice(base.length), before }));
+  map = examples[base + "ids.json"] || "";
+  sample.querySelector("[value=custom]")?.remove();
+  reset();
+}
+function reset() {
+  completed.clear();
+  report = undefined;
+  index = 0;
+  tab = "Code";
+  render();
+}
+function custom(source: Input[], ids: string) {
+  if (
+    source.some(
+      (f) => f.before.length > 120000 || f.before.split("\n").length > 2500,
+    ) ||
+    ids.length > 500000
+  ) {
+    toast("Use the CLI for files over 120 KB or 2,500 lines.");
+    return false;
+  }
+  if (!sample.querySelector("[value=custom]"))
+    sample.add(new Option("Your files", "custom"));
+  sample.value = "custom";
+  inputs = source;
+  map = ids;
+  reset();
+  return true;
+}
+function finish() {
+  go.disabled = false;
+  for (const el of [
+    sample,
+    $<HTMLButtonElement>("paste"),
+    $<HTMLButtonElement>("upload"),
+  ])
+    el.disabled = false;
+  render();
+}
+function migrate() {
+  if (!worker) {
+    worker = new Worker(new URL("./worker.ts", import.meta.url), {
+      type: "module",
+    });
+    worker.onmessage = ({ data }) => {
+      if (data.error) toast(data.error);
+      else {
+        report = data.report;
+        index = Math.max(
+          0,
+          report?.files.findIndex((f) => f.before !== f.after) ?? 0,
+        );
+        tab = report?.changed ? "Code" : "Audit";
+      }
+      finish();
+      if (report)
+        workspace.scrollIntoView({ block: "start", behavior: "smooth" });
+    };
+    worker.onerror = () => {
+      toast("Migration failed. Try reloading or run the CLI.");
+      worker?.terminate();
+      worker = undefined;
+      finish();
+    };
+  }
+  go.textContent = "Analyzing…";
+  for (const el of [
+    go,
+    sample,
+    $<HTMLButtonElement>("paste"),
+    $<HTMLButtonElement>("upload"),
+  ])
+    el.disabled = true;
+  worker.postMessage({ inputs, map });
+}
+
+function panel(r: Report) {
+  if (tab === "Events")
+    return (
+      "<h2>Webhook reference</h2><p>These events differ in timing and payload. See Audit for the changes in your files.</p>" +
+      Object.entries(events)
+        .map(
+          ([from, [to, note]]) =>
+            '<div class="mapping"><code>' +
+            from +
+            "</code><span>→</span><code>" +
+            to +
+            "</code><p>" +
+            note +
+            "</p></div>",
+        )
+        .join("")
+    );
+  if (tab === "Environment")
+    return (
+      "<h2>Environment</h2><p>Set these on your server. Keep your existing Lemon Squeezy keys until the cutover.</p>" +
+      (r.env
+        .map(
+          (key) =>
+            '<label class="key"><input type="checkbox" value="' +
+            key +
+            '" ' +
+            (completed.has(key) ? "checked" : "") +
+            "><span><code>" +
+            assignment(key) +
+            "</code><small>" +
+            describeKey(key) +
+            "</small></span></label>",
+        )
+        .join("") || "No new variables required.") +
+      (r.env.length
+        ? '<button id="template">' +
+          icon("download") +
+          "Download .env.example</button>"
+        : "")
+    );
+  return (
+    "<h2>Migration audit</h2>" +
+    (r.files.length
+      ? "<p>Dodo throws on API errors. Install dependencies and verify each change in test mode.</p>"
+      : "<p>No Lemon Squeezy integration detected. Try a TypeScript file with a named SDK import or webhook handler.</p>") +
+    r.files
+      .map(
+        (f) =>
+          "<h3>" +
+          esc(f.path) +
+          "</h3>" +
+          f.notes
+            .map(
+              (n) =>
+                '<div class="note ' +
+                n.kind +
+                '"><b>' +
+                n.kind +
+                " · " +
+                n.line +
+                "</b><span>" +
+                esc(n.message) +
+                "</span></div>",
+            )
+            .join(""),
+      )
+      .join("")
+  );
+}
+function render() {
+  const files = report?.files ?? inputs,
+    f = files[index];
+  const diff = report?.files[index];
+  const expanded = workspace.classList.contains("expanded");
+  go.innerHTML = report
+    ? icon("rotate-ccw") + "Reset"
+    : "Migrate to Dodo " + icon("arrow-right");
+  go.classList.toggle("reset", !!report);
+  $("stat").textContent = report
+    ? report.changed +
+      " changed · " +
+      report.review +
+      " skipped · " +
+      report.checks +
+      (report.checks === 1 ? " check" : " checks")
+    : inputs.length +
+      (inputs.length === 1 ? " file" : " files") +
+      (map ? " · ID map loaded" : "");
+  const nav = report
+    ? '<div class="nav">' +
+      Object.entries({
+        Code: "file-diff",
+        Audit: "list-checks",
+        Events: "webhook",
+        Environment: "key-round",
+      })
+        .map(
+          ([t, i]) =>
+            '<button data-tab="' +
+            t +
+            '" class="' +
+            (tab === t ? "active" : "") +
+            '">' +
+            icon(i) +
+            t +
+            (t === "Audit" && report && (report.review || report.checks)
+              ? " (" + (report.review + report.checks) + ")"
+              : "") +
+            "</button>",
+        )
+        .join("") +
+      (report.patch
+        ? '<button id="save" aria-label="Download patch">' +
+          icon("download") +
+          "<span>Download patch</span></button>"
+        : "") +
+      "</div>"
+    : "";
+  const list = files
+    .map((item, i) => {
+      const ext = item.path.endsWith(".json");
+      return (
+        '<button data-file="' +
+        i +
+        '" class="' +
+        (i === index ? "selected" : "") +
+        '">' +
+        (ext ? icon("braces") : "<b>TS</b>") +
+        esc(item.path.replace(/^app\/api\//, "").replace(/^lib\//, "")) +
+        (report
+          ? "<em>" +
+            (item.before === report.files[i].after ? "!" : icon("check")) +
+            "</em>"
+          : "") +
+        "</button>"
+      );
+    })
+    .join("");
+  const zoom =
+    '<button id="zoom" aria-label="' +
+    (expanded ? "Exit full screen" : "Full screen") +
+    '">' +
+    icon(expanded ? "minimize-2" : "maximize-2") +
+    "</button>";
+  const view =
+    tab === "Code" && f
+      ? '<div class="editor"><aside><div class="bar">Files</div>' +
+        list +
+        '</aside><div class="pane"><div class="bar">' +
+        icon("file-code-2") +
+        "<span>" +
+        esc(f.path) +
+        "</span>" +
+        zoom +
+        "</div>" +
+        (diff && diff.before === f.before && diff.after === f.before
+          ? '<div class="reason">' + esc(diff.notes[0].message) + "</div>"
+          : "") +
+        viewer(f.before, diff?.after) +
+        "</div></div>"
+      : report
+        ? '<div class="details">' + zoom + panel(report) + "</div>"
+        : "";
+  desk.innerHTML = nav + view;
+  createIcons({ icons });
+  const selected = desk.querySelector<HTMLElement>("aside .selected");
+  if (selected && selected.parentElement)
+    selected.parentElement.scrollLeft =
+      selected.offsetLeft - selected.parentElement.offsetLeft - 8;
+}
+desk.addEventListener("click", (e) => {
+  const el = (e.target as HTMLElement).closest("button");
+  if (!el) return;
+  if (el.dataset.file) index = Number(el.dataset.file);
+  else if (el.dataset.tab) tab = el.dataset.tab;
+  else if (el.id === "zoom") {
+    workspace.classList.toggle("expanded");
+    const y = desk.querySelector(".scroll,.details")?.scrollTop ?? 0;
+    render();
+    desk.querySelector(".scroll,.details")?.scrollTo(0, y);
+    return;
+  } else if ((el.id === "save" || el.id === "template") && report) {
+    const template = el.id === "template";
+    const url = URL.createObjectURL(
+      new Blob(
+        [
+          template
+            ? report.env.map(assignment).join("\n") + "\n"
+            : report.patch,
+        ],
+        { type: "text/plain" },
+      ),
+    );
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = template ? ".env.example" : "dodo.patch";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    return;
+  }
+  render();
+  desk
+    .querySelector<HTMLElement>(
+      el.dataset.file ? "aside .selected" : ".nav .active",
+    )
+    ?.focus({ preventScroll: true });
+});
+document.addEventListener("keydown", (e) => {
+  if (
+    e.key === "Escape" &&
+    workspace.classList.contains("expanded") &&
+    !document.querySelector("dialog[open]")
+  ) {
+    workspace.classList.remove("expanded");
+    render();
+  }
+});
+$("cli").onclick = () => $<HTMLDialogElement>("help").showModal();
+$("guide").onclick = () => $<HTMLDialogElement>("help").showModal();
+$("paste").onclick = () => dialog.showModal();
+document
+  .querySelectorAll("[data-close]")
+  .forEach((b) =>
+    b.addEventListener("click", () => b.closest("dialog")?.close()),
+  );
+dialog.querySelector("form")!.onsubmit = (e) => {
+  e.preventDefault();
+  dialog.close();
+  if (
+    custom(
+      [{ path: "billing.ts", before: $<HTMLTextAreaElement>("code").value }],
+      $<HTMLTextAreaElement>("ids").value,
+    )
+  )
+    migrate();
+};
+$("upload").onclick = () => fileInput.click();
+fileInput.onchange = async () => {
+  const files = Array.from(fileInput.files ?? []);
+  fileInput.value = "";
+  if (!files.length) return;
+  if (
+    files.some(
+      (f) =>
+        /[\x00-\x1f\\/]/.test(f.name) ||
+        !(
+          /\.[cm]?tsx?$/.test(f.name) ||
+          ["package.json", "ids.json"].includes(f.name)
+        ),
+    ) ||
+    !files.some((f) => /\.[cm]?tsx?$/.test(f.name))
+  )
+    return toast(
+      "Select TypeScript files with optional package.json and ids.json.",
+    );
+  if (new Set(files.map((f) => f.name)).size !== files.length)
+    return toast("Duplicate filenames. Use the CLI to preserve folder paths.");
+  if (files.reduce((sum, f) => sum + f.size, 0) > 500000)
+    return toast("Use the CLI for projects over 500 KB.");
+  custom(
+    await Promise.all(
+      files
+        .filter((f) => f.name !== "ids.json")
+        .map(async (f) => ({ path: f.name, before: await f.text() })),
+    ),
+    (await files.find((f) => f.name === "ids.json")?.text()) || "",
+  );
+};
+go.onclick = () => (report ? reset() : migrate());
+sample.onchange = loadExample;
+$("pixel").innerHTML = art;
+loadExample();
+matchMedia("(max-width: 760px)").addEventListener("change", render);

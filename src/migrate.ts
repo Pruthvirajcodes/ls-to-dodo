@@ -1,0 +1,272 @@
+import ts from "typescript";
+import { createTwoFilesPatch, FILE_HEADERS_ONLY } from "diff";
+import { type Note, source, sdk, expect, Review, unique, envName } from "./ast";
+import { migrateSdk } from "./sdk";
+import { webhook } from "./webhook";
+import { events } from "./events";
+import type { Mapping } from "./mapping";
+
+export type Input = { path: string; before: string };
+export type FileResult = Input & {
+  after: string;
+  notes: Note[];
+  env: string[];
+  removedSetup?: boolean;
+};
+export const isCode = (name: string) => /\.[cm]?[jt]sx?$/.test(name);
+const relevant =
+  /lemonsqueezy|lemon_squeezy|x-signature|\b(?:order_created|subscription_[a-z_]+)\b/i;
+const review = (message: string, line = 1): Note => ({
+  kind: "review",
+  line,
+  message,
+});
+
+function transform(input: Input, map: Mapping): FileResult {
+  const { path, before } = input;
+  const result: FileResult = { ...input, after: before, notes: [], env: [] };
+  if (!relevant.test(before)) return result;
+  const s = source(path, before);
+  const imports = s.file.statements.filter(ts.isImportDeclaration);
+  const ls = imports.filter(
+    (i) =>
+      ts.isStringLiteral(i.moduleSpecifier) && i.moduleSpecifier.text === sdk,
+  );
+  const strings = s.nodes.filter(ts.isStringLiteralLike);
+  const signature = strings.find((n) => n.text.toLowerCase() === "x-signature");
+  const eventNames = strings.filter(
+    (n) =>
+      Object.hasOwn(events, n.text) ||
+      (/^subscription_/.test(n.text) && ts.isCaseClause(n.parent)),
+  );
+  const vars = s.nodes.filter(
+    (n) =>
+      (envName(n) && ts.isPropertyAccessExpression(n)) ||
+      (ts.isElementAccessExpression(n) && envName(n)),
+  );
+  for (const id of s.ids) {
+    if (/^LEMON_?SQUEEZY_/.test(id.text) && ts.isBindingElement(id.parent))
+      vars.push(id);
+  }
+  const triggers = [
+    ...ls,
+    ...vars,
+    ...eventNames,
+    ...strings.filter(
+      (n) => n.text.includes(sdk) || n.text.includes("lemonsqueezy.com"),
+    ),
+  ];
+  if (!triggers.length && !signature) return result;
+  try {
+    expect(
+      /\.[cm]?tsx?$/.test(path),
+      "JavaScript detected. Convert this module to TypeScript first.",
+    );
+    expect(
+      !s.program.getSyntacticDiagnostics(s.file).length,
+      "Fix syntax errors before migration.",
+    );
+    expect(
+      !s.file.statements.some(
+        (n) =>
+          ts.isExpressionStatement(n) &&
+          ts.isStringLiteral(n.expression) &&
+          n.expression.text === "use client",
+      ),
+      "Move payment secrets into a server module.",
+    );
+    expect(
+      !s.ids.some(
+        (i) =>
+          ["process", "Object", "Error"].includes(i.text) &&
+          s.program.getTypeChecker().getSymbolAtLocation(i)?.declarations
+            ?.length,
+      ),
+      "Review shadowed globals.",
+    );
+    const ctor = unique(s, "DodoPayments"),
+      client = unique(s, "dodo");
+    const removedSetup = ls.length
+      ? migrateSdk(s, ls, map, client + "()")
+      : false;
+    if (signature) webhook(s, client + "()");
+    expect(
+      ls.length || signature,
+      "Port the remaining Lemon Squeezy integration manually.",
+    );
+    for (const n of triggers) {
+      expect(
+        s.edits.some((e) => e.start <= n.getStart() && e.end >= n.end),
+        "Review remaining Lemon Squeezy references before switching.",
+      );
+    }
+    s.env.add("DODO_PAYMENTS_API_KEY");
+    s.env.add("DODO_PAYMENTS_ENVIRONMENT");
+    const insert = imports[0].getStart();
+    const factory = [
+      "import " + ctor + ' from "dodopayments";',
+      "",
+      "function " + client + "() {",
+      "  return new " + ctor + "({",
+      '    environment: process.env.DODO_PAYMENTS_ENVIRONMENT === "live_mode"',
+      '      ? "live_mode" : "test_mode",',
+      "  });",
+      "}",
+      "",
+    ].join(s.nl);
+    const after = s.finish();
+    const output = after.slice(0, insert) + factory + after.slice(insert);
+    const checked = source(path, output);
+    expect(
+      !checked.program.getSyntacticDiagnostics(checked.file).length &&
+        !checked.nodes.some((n) => envName(n)),
+      "Review generated syntax and remaining Lemon Squeezy variables.",
+    );
+    result.after = output;
+    result.removedSetup = removedSetup;
+    result.notes = s.notes;
+    result.env = [...s.env];
+  } catch (e) {
+    if (!(e instanceof Review)) throw e;
+    const first = triggers[0] ?? signature!;
+    result.notes.push(
+      review(
+        e.message,
+        s.file.getLineAndCharacterOfPosition(first.getStart()).line + 1,
+      ),
+    );
+    for (const n of new Set([
+      ...vars,
+      ...eventNames,
+      ...(signature ? [signature] : []),
+    ]))
+      result.notes.push(
+        review(
+          n.getText() + " unchanged",
+          s.file.getLineAndCharacterOfPosition(n.getStart()).line + 1,
+        ),
+      );
+  }
+  return result;
+}
+
+export function migrate(inputs: Input[], map: Mapping = new Map()) {
+  const files = inputs
+    .filter((i) => isCode(i.path))
+    .map((i) => transform(i, map));
+  // Setup mutates Lemon Squeezy's shared configuration, even across modules.
+  if (
+    files.some(
+      (f) => f.before === f.after && f.before.includes(sdk) && f.notes.length,
+    )
+  ) {
+    for (const f of files)
+      if (f.removedSetup) {
+        f.after = f.before;
+        f.env = [];
+        f.removedSetup = false;
+        f.notes = [
+          review(
+            "Keep shared SDK setup until other Lemon Squeezy consumers are ported.",
+          ),
+        ];
+      }
+  }
+  const env = [...new Set(files.flatMap((f) => f.env))].sort();
+  const manifests = inputs.filter(
+    (i) => i.path.split("/").pop() === "package.json",
+  );
+  const changed = files.filter((f) => f.after !== f.before);
+  const pending = files.some((f) => f.notes.some((n) => n.kind === "review"));
+  for (const input of manifests) {
+    const f: FileResult = { ...input, after: input.before, env: [], notes: [] };
+    files.push(f);
+    try {
+      const data = JSON.parse(input.before);
+      if (!changed.length) {
+        if (data.dependencies?.[sdk] || data.devDependencies?.[sdk])
+          f.notes.push(review("Lemon Squeezy dependency retained."));
+        continue;
+      }
+      const dir = input.path.slice(0, -12);
+      const owns = changed.some(
+        (c) =>
+          c.path.startsWith(dir) &&
+          !manifests.some(
+            (m) =>
+              m.path.length > input.path.length &&
+              c.path.startsWith(m.path.slice(0, -12)),
+          ),
+      );
+      if (!owns) continue;
+      if (!data.dependencies?.dodopayments) {
+        data.dependencies ??= {};
+        data.dependencies.dodopayments = "^2.65.0";
+        f.notes.push({
+          kind: "edit",
+          message:
+            "Add dodopayments ^2.65.0 and refresh the lockfile after applying.",
+          line: 1,
+        });
+      } else
+        f.notes.push({
+          kind: "check",
+          message:
+            "Confirm the installed Dodo SDK supports the generated calls (tested with 2.65.0).",
+          line: 1,
+        });
+      if (!pending && manifests.length === 1) {
+        for (const deps of [data.dependencies, data.devDependencies])
+          if (deps?.[sdk]) {
+            delete deps[sdk];
+            f.notes.push({ kind: "edit", message: "Remove " + sdk, line: 1 });
+          }
+      }
+      if (f.notes.some((n) => n.kind === "edit")) {
+        const nl = f.before.includes("\r\n") ? "\r\n" : "\n";
+        f.after =
+          JSON.stringify(
+            data,
+            null,
+            f.before.match(/\n([ \t]+)"/)?.[1] ?? 2,
+          ).replaceAll("\n", nl) + (f.before.endsWith("\n") ? nl : "");
+      }
+    } catch {
+      f.notes.push(
+        review("Check package.json and install dodopayments ^2.65.0 manually."),
+      );
+    }
+  }
+  if (changed.length && !manifests.some((m) => m.path === "package.json"))
+    changed[0].notes.push({
+      kind: "check",
+      line: 1,
+      message: "Install dodopayments ^2.65.0 in the consuming package.",
+    });
+  const visible = files.filter((f) => f.notes.length);
+  const edits = visible.filter((f) => f.before !== f.after);
+  const patch = edits
+    .map((f) =>
+      createTwoFilesPatch(
+        "a/" + f.path,
+        "b/" + f.path,
+        f.before,
+        f.after,
+        undefined,
+        undefined,
+        { headerOptions: FILE_HEADERS_ONLY },
+      ),
+    )
+    .join("");
+  return {
+    files: visible,
+    env,
+    patch,
+    changed: edits.length,
+    checks: visible.flatMap((f) => f.notes).filter((n) => n.kind === "check")
+      .length,
+    review: visible.filter((f) => f.notes.some((n) => n.kind === "review"))
+      .length,
+  };
+}
+export type Report = ReturnType<typeof migrate>;

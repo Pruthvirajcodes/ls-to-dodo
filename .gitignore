@@ -1,0 +1,6 @@
+node_modules
+.research
+dist
+web/dist
+.verification
+web/public/ls-to-dodo.tgz
