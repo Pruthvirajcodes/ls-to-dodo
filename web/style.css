@@ -551,6 +551,7 @@ h3 {
 }
 .key {
   align-items: center;
+  padding: 10px 0;
   cursor: pointer;
 }
 .key input {
@@ -689,6 +690,15 @@ button.note {
   }
 }
 @media (max-width: 760px) {
+  dialog {
+    padding: 18px;
+  }
+  dialog pre {
+    font-size: 12px;
+    padding: 10px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
   .wrap {
     width: calc(100% - 28px);
   }
