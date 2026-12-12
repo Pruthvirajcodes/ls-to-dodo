@@ -4,11 +4,15 @@ Preview a patch that switches your TypeScript app from Lemon Squeezy to Dodo Pay
 
 The browser and CLI both run locally, without payment credentials. For products and customers, use Dodo's separate [data migration tool](https://github.com/dodopayments/dodo-migrate).
 
-![Next.js checkout diff showing createCheckout replaced by checkoutSessions.create](docs/checkout-diff.png)
+[**Try the browser tool**](https://pruthvii.com/ls-to-dodo/) · [Download the CLI](https://pruthvii.com/ls-to-dodo/ls-to-dodo.tgz)
+
+[![Next.js checkout diff showing createCheckout replaced by checkoutSessions.create](docs/checkout-diff.png)](https://pruthvii.com/ls-to-dodo/)
 
 ## Try the example
 
-With [Bun](https://bun.sh/) installed, run these commands.
+Open the [demo](https://pruthvii.com/ls-to-dodo/) and click **Migrate to Dodo**. The [Next.js example](fixtures/saas) changes five files. Switch to **Digital storefront** to see why the audit skips the license handler.
+
+To run the same demo locally, install [Bun](https://bun.sh/) and run these commands.
 
 ```sh
 git clone https://github.com/Pruthvirajcodes/ls-to-dodo.git
@@ -16,8 +20,6 @@ cd ls-to-dodo
 bun install --frozen-lockfile
 bun run dev
 ```
-
-Open the local URL and click **Migrate to Dodo**. The [Next.js example](fixtures/saas) changes five files. Switch to **Digital storefront** to see why the audit skips the license handler.
 
 To try your own code, paste a module or select files with an optional `ids.json`. Choose a folder to keep nested paths. Individual files use their base names. The browser skips common build directories and accepts up to 150 files or 500 KB. Use the CLI for larger projects and Git ignore rules.
 

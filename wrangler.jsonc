@@ -5,11 +5,7 @@
   "workers_dev": true,
   "routes": [
     {
-      "pattern": "pruthvii.com/ls-to-dodo",
-      "zone_name": "pruthvii.com"
-    },
-    {
-      "pattern": "pruthvii.com/ls-to-dodo/*",
+      "pattern": "pruthvii.com/ls-to-dodo*",
       "zone_name": "pruthvii.com"
     }
   ],

@@ -234,7 +234,7 @@ footer {
 #go,
 #save,
 #zoom,
-footer a {
+footer a:last-child {
   margin-left: auto;
 }
 #go.reset {
