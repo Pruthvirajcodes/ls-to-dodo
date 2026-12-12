@@ -10,7 +10,9 @@ self.onmessage = ({ data }: { data: { inputs: Input[]; map: string } }) => {
       error:
         e instanceof SyntaxError
           ? "Invalid mapping JSON. Check the variant map."
-          : String(e),
+          : e instanceof Error
+            ? e.message
+            : "Could not migrate these files.",
     });
   }
 };

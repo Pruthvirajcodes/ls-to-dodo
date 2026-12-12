@@ -23,7 +23,7 @@ import {
   Minimize2,
 } from "lucide";
 import type { Report, Input } from "../src/migrate";
-import { events } from "../src/events";
+import { events, reviewEvents } from "../src/events";
 import { art } from "./art";
 import { escape as esc, viewer } from "./viewer";
 
@@ -168,7 +168,7 @@ function panel(r: Report) {
   if (tab === "Events")
     return (
       "<h2>Webhook reference</h2><p>These events differ in timing and payload. See Audit for the changes in your files.</p>" +
-      Object.entries(events)
+      Object.entries({ ...events, ...reviewEvents })
         .map(
           ([from, [to, note]]) =>
             '<div class="mapping"><code>' +
@@ -322,7 +322,7 @@ function render() {
         (diff && diff.before === f.before && diff.after === f.before
           ? '<div class="reason">' + esc(diff.notes[0].message) + "</div>"
           : "") +
-        viewer(f.before, diff?.after) +
+        viewer(f.before, diff?.after, f.path) +
         "</div></div>"
       : report
         ? '<div class="details">' + zoom + panel(report) + "</div>"
@@ -365,11 +365,12 @@ desk.addEventListener("click", (e) => {
     return;
   }
   render();
-  desk
-    .querySelector<HTMLElement>(
-      el.dataset.file ? "aside .selected" : ".nav .active",
-    )
-    ?.focus({ preventScroll: true });
+  if (e.detail === 0)
+    desk
+      .querySelector<HTMLElement>(
+        el.dataset.file ? "aside .selected" : ".nav .active",
+      )
+      ?.focus({ preventScroll: true });
 });
 document.addEventListener("keydown", (e) => {
   if (
@@ -381,7 +382,7 @@ document.addEventListener("keydown", (e) => {
     render();
   }
 });
-$("cli").onclick = () => $<HTMLDialogElement>("help").showModal();
+
 $("guide").onclick = () => $<HTMLDialogElement>("help").showModal();
 $("paste").onclick = () => dialog.showModal();
 document
@@ -400,38 +401,82 @@ dialog.querySelector("form")!.onsubmit = (e) => {
   )
     migrate();
 };
-$("upload").onclick = () => fileInput.click();
-fileInput.onchange = async () => {
-  const files = Array.from(fileInput.files ?? []);
-  fileInput.value = "";
-  if (!files.length) return;
-  if (
-    files.some(
-      (f) =>
-        /[\x00-\x1f\\/]/.test(f.name) ||
-        !(
-          /\.[cm]?tsx?$/.test(f.name) ||
-          ["package.json", "ids.json"].includes(f.name)
-        ),
-    ) ||
-    !files.some((f) => /\.[cm]?tsx?$/.test(f.name))
-  )
-    return toast(
-      "Select TypeScript files with optional package.json and ids.json.",
+const choose = $<HTMLDialogElement>("choose");
+$("upload").onclick = () => choose.showModal();
+const folder = $<HTMLInputElement>("folder");
+for (const [button, input] of [
+  ["chooseFiles", fileInput],
+  ["chooseFolder", folder],
+] as const) {
+  $(button).onclick = () => {
+    choose.close();
+    input.click();
+  };
+  input.onchange = async () => {
+    const items = Array.from(input.files ?? [], (file) => ({
+      file,
+      path: file.webkitRelativePath
+        ? file.webkitRelativePath.split("/").slice(1).join("/")
+        : file.name,
+    }));
+    input.value = "";
+    if (!items.length) return;
+    const files = items.filter(
+      ({ path }) =>
+        !path
+          .split("/")
+          .some((part) =>
+            [
+              ".git",
+              ".next",
+              "node_modules",
+              "dist",
+              "build",
+              "coverage",
+            ].includes(part),
+          ) &&
+        (/\.[cm]?tsx?$/.test(path) ||
+          path.endsWith("/package.json") ||
+          path === "package.json" ||
+          path === "ids.json"),
     );
-  if (new Set(files.map((f) => f.name)).size !== files.length)
-    return toast("Duplicate filenames. Use the CLI to preserve folder paths.");
-  if (files.reduce((sum, f) => sum + f.size, 0) > 500000)
-    return toast("Use the CLI for projects over 500 KB.");
-  custom(
-    await Promise.all(
-      files
-        .filter((f) => f.name !== "ids.json")
-        .map(async (f) => ({ path: f.name, before: await f.text() })),
-    ),
-    (await files.find((f) => f.name === "ids.json")?.text()) || "",
-  );
-};
+    if (!files.some((f) => /\.[cm]?tsx?$/.test(f.path)))
+      return toast(
+        "Select TypeScript files with optional package.json and ids.json.",
+      );
+    if (
+      files.some(
+        (f) => /[\x00-\x1f\\]/.test(f.path) || f.path.split("/").includes(".."),
+      )
+    )
+      return toast("Unsupported file path.");
+    if (new Set(files.map((f) => f.path)).size !== files.length)
+      return toast(
+        "Select the containing folder to preserve duplicate filenames.",
+      );
+    if (
+      files.length > 150 ||
+      files.reduce((n, f) => n + f.file.size, 0) > 500000
+    )
+      return toast("Use the CLI for projects over 150 files or 500 KB.");
+    try {
+      const source = await Promise.all(
+        files
+          .filter((f) => f.path !== "ids.json")
+          .map(async (f) => ({ path: f.path, before: await f.file.text() })),
+      );
+      if (
+        custom(
+          source,
+          (await files.find((f) => f.path === "ids.json")?.file.text()) || "",
+        )
+      )
+        migrate();
+    } catch {
+      toast("Could not read the selection. Try selecting the files again.");
+    }
+  };
+}
 go.onclick = () => (report ? reset() : migrate());
 sample.onchange = loadExample;
 $("pixel").innerHTML = art;

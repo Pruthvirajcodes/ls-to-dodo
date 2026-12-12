@@ -13,7 +13,7 @@ bun install --frozen-lockfile
 bun run dev
 ```
 
-Choose **Migrate to Dodo** to compare the Next.js routes, or try the digital storefront to see a skipped file. Paste a module or select files with an optional `ids.json`. Source stays in the browser. File selection strips directory names, so use the CLI to patch a repository.
+Choose **Migrate to Dodo** to compare the Next.js routes, or try the digital storefront to see a skipped file. Paste a module or select files with an optional `ids.json`. Source stays in the browser. Choose a folder to keep nested paths. Individual files use their base names. The browser skips common build directories and accepts up to 150 files or 500 KB. Use the CLI for larger projects and Git ignore rules.
 
 ```sh
 bun run build
@@ -59,11 +59,11 @@ Check price, currency, billing interval and mode for each variant. A product can
 | --- | --- |
 | Named imports, aliases and setup | Replace supported calls with the [Dodo SDK](https://github.com/dodopayments/dodopayments-typescript). Preserve directives and unrelated code. |
 | Awaited checkout assigned to a local const | Create a checkout session with quantity one. Map customer email, name, flat metadata and return URL. Guard the nullable checkout URL. |
-| Subscription status, cancellation, customer portal | Retrieve status, schedule cancellation at renewal or create a portal session with a configured Dodo ID. Resolve database-backed IDs yourself. |
-| [Signed POST route](fixtures/saas/app/api/webhook/route.ts) | Match the raw body, HMAC guard, parse and switch together. Use Standard Webhooks through `webhooks.unwrap`. Keep custom verification and unrecognized payloads for review. |
-| Unsupported calls, dynamic prices, error branches, client modules | Leave the whole file unchanged. Check the audit for the line and reason. |
+| Subscription status, cancellation, customer portal | Retrieve status, schedule cancellation at renewal or create a portal session with a configured Dodo ID. For database records, resolve IDs into `dodoCustomerId` or `dodoSubscriptionId` first. |
+| [Signed POST route](fixtures/saas/app/api/webhook/route.ts) | Match the raw body, HMAC guard, parse and switch together. Verify locally with `standardwebhooks` and use the Dodo event type. A webhook-only service needs just the signing key. Keep custom verification and unrecognized payloads for review. |
+| Unsupported calls, dynamic prices, complex error branches, client modules | Leave the whole file unchanged. Check the audit for the line and reason. |
 
-**Edit** means the patch changes code. **Check** marks a behavior to verify after an edit. **Review** leaves that file untouched. The CLI respects ignore files, skips symlinks and build directories, and never edits secret files. It binds names per module. It doesn't resolve re-exports across a project, execute business logic or prove runtime equivalence.
+**Edit** means the patch changes code. **Check** marks a behavior to verify after an edit. **Review** leaves that file untouched. The CLI accepts a directory or a single file. Single-file patches are relative to its containing directory and leave dependencies alone. Directory scans respect ignore files, skip symlinks and build directories, and never edit secret files. It binds names per module. It doesn't resolve re-exports across a project, execute business logic or prove runtime equivalence.
 
 ## Before switching traffic
 

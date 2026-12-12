@@ -114,6 +114,11 @@ header .wrap {
   gap: 11px;
 }
 .command {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+  padding: 9px 12px;
+  border-radius: 6px;
   border: 1px solid #d6d9d1;
   background: white;
   font: 500 13px Mono;
@@ -355,6 +360,8 @@ textarea {
   font-family: Mono, monospace;
 }
 .line code {
+  padding-left: 2ch;
+  text-indent: -2ch;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   min-width: 0;
@@ -658,11 +665,11 @@ dialog label span {
     height: 27px;
   }
   #guide {
-    font-size: 0;
-    gap: 0;
+    font-size: 12px;
+    padding: 6px;
   }
   #guide svg {
-    width: 18px;
+    display: none;
   }
   .command {
     font-size: 11px;
@@ -701,11 +708,18 @@ dialog label span {
     gap: 4px;
     font-size: 12px;
   }
+  .tools button:not(#go) svg {
+    display: none;
+  }
+  .unified .line {
+    grid-template-columns: 23px 23px 14px 1fr;
+  }
   .tools svg.lucide {
     width: 14px;
   }
   .tools #go {
     padding: 9px 10px;
+    min-height: 39px;
   }
   .editor {
     display: flex;
@@ -759,16 +773,16 @@ dialog label span {
     gap: 0;
   }
   .nav button {
-    font-size: 12px;
+    min-height: 44px;
+    font-size: 11px;
     padding: 13px 7px;
   }
   .nav button:not(#save) svg,
   #save span {
     display: none;
   }
-  .splithead span {
-    padding: 9px;
-    font-size: 11px;
+  #stat {
+    font-size: 10px;
   }
   .note {
     flex-direction: column;
@@ -789,9 +803,6 @@ dialog label span {
   }
 }
 @media (max-width: 390px) {
-  .tools button:not(#go) svg {
-    display: none;
-  }
   .tools button {
     font-size: 11px;
   }
@@ -805,40 +816,10 @@ aside em svg.lucide {
   color: var(--accent);
   vertical-align: middle;
 }
-@media (max-width: 760px) {
-  .tools button:not(#go) svg {
-    display: none;
-  }
-  .line span.hljs-keyword {
-    font-size: inherit;
-  }
-  .tools #go {
-    min-height: 39px;
-  }
-  .nav button {
-    min-height: 44px;
-  }
-}
-
-@media (max-width: 760px) {
-  #stat {
+@media (max-width: 355px) {
+  #guide {
     font-size: 10px;
   }
-  .status span:first-child {
-    font-size: 0;
-    gap: 0;
-  }
-  .status span:first-child svg {
-    width: 14px;
-  }
-  .nav button {
-    font-size: 11px;
-  }
-  #guide {
-    display: none;
-  }
-}
-@media (max-width: 355px) {
   .tools button {
     font-size: 10px;
   }
@@ -867,4 +848,14 @@ aside em svg.lucide {
 #template {
   margin-top: 16px;
   border: 1px solid #505650;
+}
+
+.choices {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+  margin-top: 20px;
+}
+.command:hover {
+  background: #f2f4ed;
 }

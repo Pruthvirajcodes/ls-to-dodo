@@ -1,7 +1,9 @@
 import hljs from "highlight.js/lib/core";
 import ts from "highlight.js/lib/languages/typescript";
+import json from "highlight.js/lib/languages/json";
 import { diffArrays } from "diff";
 hljs.registerLanguage("ts", ts);
+hljs.registerLanguage("json", json);
 export function escape(value: string) {
   return value
     .replaceAll("&", "&amp;")
@@ -12,68 +14,79 @@ export function escape(value: string) {
 function lines(text: string) {
   return text.replace(/\r?\n$/, "").split(/\r?\n/);
 }
-function line(value: string | undefined, index: number, kind = "") {
+// Highlight whole files. Reopen multiline token spans across numbered rows.
+function highlight(text: string, language: string) {
+  const stack: string[] = [];
+  return lines(hljs.highlight(text, { language }).value).map((row) => {
+    const prefix = stack.join("");
+    for (const [tag] of row.matchAll(/<span [^>]*>|<\/span>/g)) {
+      if (tag === "</span>") stack.pop();
+      else stack.push(tag);
+    }
+    return prefix + row + "</span>".repeat(stack.length);
+  });
+}
+function line(
+  value: string | undefined,
+  number: string | number,
+  kind = "",
+  second?: string | number,
+) {
   if (value === undefined) return '<div class="blank"></div>';
+  const sign = kind === "del" ? "−" : kind === "add" ? "+" : "";
   return (
     '<div class="line ' +
     kind +
     '"><span>' +
-    index +
-    "</span><b>" +
-    (kind === "add" ? "+" : kind === "del" ? "−" : "") +
+    number +
+    "</span>" +
+    (second === undefined ? "" : "<span>" + second + "</span>") +
+    "<b>" +
+    sign +
     "</b><code>" +
-    hljs.highlight(value, { language: "ts" }).value +
+    value +
     "</code></div>"
   );
 }
-export function viewer(before: string, after?: string) {
+export function viewer(before: string, after?: string, path = "") {
+  const language = path.endsWith(".json") ? "json" : "ts";
+  const old = highlight(before, language);
   if (!after || before === after)
     return (
       '<div class="scroll single">' +
-      lines(before)
-        .map((v, i) => line(v, i + 1))
-        .join("") +
+      old.map((row, i) => line(row, i + 1)).join("") +
       "</div>"
     );
+  const updated = highlight(after, language);
   const chunks = diffArrays(lines(before), lines(after));
-  if (matchMedia("(max-width: 760px)").matches) {
-    let a = 1,
-      b = 1;
-    return (
-      '<div class="splithead"><span>− Lemon Squeezy</span><span>+ Dodo Payments</span></div><div class="scroll single">' +
-      chunks
-        .map((c) =>
-          c.value
-            .map((v) => {
-              if (c.removed) return line(v, a++, "del");
-              if (c.added) return line(v, b++, "add");
-              a++;
-              return line(v, b++);
-            })
-            .join(""),
-        )
-        .join("") +
-      "</div>"
-    );
-  }
-  let left = 1,
-    right = 1,
+  let a = 0,
+    b = 0,
     html = "";
+  if (matchMedia("(max-width:760px)").matches) {
+    for (const chunk of chunks)
+      for (let j = 0; j < chunk.value.length; j++) {
+        if (chunk.removed) html += line(old[a], ++a, "del", "");
+        else if (chunk.added) html += line(updated[b], "", "add", ++b);
+        else html += line(old[a], ++a, "", ++b);
+      }
+    return '<div class="scroll unified">' + html + "</div>";
+  }
   for (let i = 0; i < chunks.length; i++) {
     const chunk = chunks[i];
     if (!chunk.added && !chunk.removed) {
-      for (const v of chunk.value) html += line(v, left++) + line(v, right++);
+      for (let j = 0; j < chunk.value.length; j++)
+        html += line(old[a], ++a) + line(updated[b], ++b);
     } else {
-      const a = chunk.removed ? chunk.value : [];
-      const b = chunk.added
-        ? chunk.value
+      const deletes = chunk.removed ? chunk.value.length : 0;
+      const adds = chunk.added
+        ? chunk.value.length
         : chunks[i + 1]?.added
-          ? chunks[++i].value
-          : [];
-      for (let j = 0; j < Math.max(a.length, b.length); j++) {
+          ? chunks[++i].value.length
+          : 0;
+      for (let j = 0; j < Math.max(deletes, adds); j++) {
         html +=
-          line(a[j], j < a.length ? left++ : left, "del") +
-          line(b[j], j < b.length ? right++ : right, "add");
+          (j < deletes ? line(old[a], ++a, "del") : line(undefined, "")) +
+          (j < adds ? line(updated[b], ++b, "add") : line(undefined, ""));
       }
     }
   }

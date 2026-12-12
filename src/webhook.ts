@@ -1,5 +1,13 @@
 import ts from "typescript";
-import { access, expect, pathOf, type Source, walk } from "./ast";
+import {
+  access,
+  expect,
+  pathOf,
+  type Source,
+  walk,
+  unique,
+  envName,
+} from "./ast";
 
 import { events, type EventName } from "./events";
 
@@ -40,14 +48,27 @@ function matches(node: ts.Node, statement: string) {
   );
 }
 
-export function webhook(s: Source, client: string) {
-  const fn = s.file.statements.find(
-    (n) => ts.isFunctionDeclaration(n) && n.name?.text === "POST",
-  );
+function postHandler(file: ts.SourceFile) {
+  for (const n of file.statements) {
+    if (ts.isFunctionDeclaration(n) && n.name?.text === "POST") return n;
+    if (ts.isVariableStatement(n))
+      for (const d of n.declarationList.declarations) {
+        if (
+          ts.isIdentifier(d.name) &&
+          d.name.text === "POST" &&
+          d.initializer &&
+          ts.isArrowFunction(d.initializer)
+        )
+          return d.initializer;
+      }
+  }
+}
+
+export function webhook(s: Source) {
+  const fn = postHandler(s.file);
   expect(
-    fn &&
-      ts.isFunctionDeclaration(fn) &&
-      fn.body &&
+    fn?.body &&
+      ts.isBlock(fn.body) &&
       fn.parameters.length === 1 &&
       ts.isIdentifier(fn.parameters[0].name),
     "Review webhook verification. Use raw request text and the three Standard Webhooks headers.",
@@ -70,11 +91,33 @@ export function webhook(s: Source, client: string) {
     "Review raw body parsing and signature verification.",
   );
   const raw = variable(statements[index]);
-  const separateHmac = ts.isVariableStatement(statements[index + 3]);
-  const guardIndex = index + (separateHmac ? 4 : 3);
-  const hmac = separateHmac ? variable(statements[index + 1]) : undefined;
-  const sig = variable(statements[index + (separateHmac ? 3 : 1)]);
-  const hash = variable(statements[index + 2]);
+
+  const secrets = [...s.file.statements, ...statements].filter(
+    (n) =>
+      ts.isVariableStatement(n) &&
+      n.declarationList.declarations.some(
+        (d) =>
+          d.initializer &&
+          /_(WEBHOOK_SECRET|SIGNING_SECRET)$/.test(
+            envName(d.initializer) ?? "",
+          ),
+      ),
+  );
+  expect(secrets.length <= 1, "Review multiple signing secrets.");
+  const secret = secrets[0] && variable(secrets[0]);
+  if (secret)
+    expect(
+      !ts.getModifiers(secrets[0] as ts.VariableStatement)?.length,
+      "Review exported signing secret.",
+    );
+  const start = index + (secrets[0] === statements[index + 1] ? 2 : 1);
+  const separateHmac =
+    !!statements[start + 2] && ts.isVariableStatement(statements[start + 2]);
+
+  const guardIndex = start + (separateHmac ? 3 : 2);
+  const hmac = separateHmac ? variable(statements[start]) : undefined;
+  const sig = variable(statements[start + (separateHmac ? 2 : 0)]);
+  const hash = variable(statements[start + 1]);
   const guard = statements[guardIndex],
     parsed = statements[guardIndex + 1],
     event = variable(parsed);
@@ -87,18 +130,44 @@ export function webhook(s: Source, client: string) {
   expect(
     crypto &&
       ts.isImportDeclaration(crypto) &&
-      crypto.importClause?.name &&
-      !crypto.importClause.namedBindings,
+      crypto.importClause &&
+      !crypto.importClause.isTypeOnly,
     "Review crypto imports and custom HMAC logic.",
   );
-  const c = crypto.importClause.name;
-  const key = walk((hmac ?? hash).expr)
-    .map(pathOf)
-    .find((p) =>
-      /^process\.env\.LEMON_?SQUEEZY_(WEBHOOK_SECRET|SIGNING_SECRET)$/.test(p),
+  const { name: defaultImport, namedBindings } = crypto.importClause;
+  const ids: ts.Identifier[] = [];
+  function method(name: string) {
+    if (defaultImport && !namedBindings) {
+      if (!ids.length) ids.push(defaultImport);
+      return defaultImport.text + "." + name;
+    }
+    expect(
+      !defaultImport &&
+        namedBindings &&
+        ts.isNamedImports(namedBindings) &&
+        namedBindings.elements.length === 2,
+      "Review mixed crypto imports.",
     );
+    const spec = namedBindings.elements.find(
+      (i) => (i.propertyName ?? i.name).text === name,
+    );
+    expect(spec, "Review crypto bindings.");
+    ids.push(spec.name);
+    return spec.name.text;
+  }
+  const createHmac = method("createHmac"),
+    equal = method("timingSafeEqual");
+  const key =
+    secret?.id.text ??
+    walk((hmac ?? hash).expr)
+      .find(
+        (n) =>
+          ts.isNonNullExpression(n) &&
+          /_(WEBHOOK_SECRET|SIGNING_SECRET)$/.test(envName(n) ?? ""),
+      )
+      ?.getText();
   const failure =
-    "Custom HMAC block. Verify the unmodified body with dodo.webhooks.unwrap and preserve other guards.";
+    "Custom HMAC block. Verify the unmodified body with Standard Webhooks and preserve other guards.";
   expect(key && ts.isIfStatement(guard) && !guard.elseStatement, failure);
   const reject =
     ts.isBlock(guard.thenStatement) &&
@@ -106,15 +175,15 @@ export function webhook(s: Source, client: string) {
       ? guard.thenStatement.statements[0]
       : guard.thenStatement;
   expect(ts.isReturnStatement(reject), failure);
-  const create = `${c.text}.createHmac("sha256", ${key}!)`;
+  const create = `${createHmac}("sha256", ${key})`;
   const digest = `${hmac?.id.text ?? create}.update(${raw.id.text}).digest("hex")`;
   const compare = hmac
-    ? `!${c.text}.timingSafeEqual(${hash.id.text}, ${sig.id.text})`
-    : `!${sig.id.text} || !${c.text}.timingSafeEqual(Buffer.from(${sig.id.text}), Buffer.from(${hash.id.text}))`;
+    ? `!${equal}(${hash.id.text}, ${sig.id.text})`
+    : `!${sig.id.text} || !${equal}(Buffer.from(${sig.id.text}), Buffer.from(${hash.id.text}))`;
   expect(
     matches(statements[index], `const ${raw.id.text} = await ${req}.text()`) &&
       (!hmac ||
-        matches(statements[index + 1], `const ${hmac.id.text} = ${create}`)) &&
+        matches(statements[start], `const ${hmac.id.text} = ${create}`)) &&
       ["X-Signature", "x-signature"].some((header) => {
         const read = `${req}.headers.get("${header}")`;
         const value = hmac ? `Buffer.from(${read} || "", "utf8")` : read;
@@ -124,14 +193,29 @@ export function webhook(s: Source, client: string) {
         );
       }) &&
       matches(
-        statements[index + 2],
+        statements[start + 1],
         `const ${hash.id.text} = ${hmac ? `Buffer.from(${digest}, "utf8")` : digest}`,
       ) &&
       matches(parsed, `const ${event.id.text} = JSON.parse(${raw.id.text})`) &&
-      matches(guard, `if (${compare}) ${guard.thenStatement.getText()}`),
+      [
+        compare,
+        compare.replace(
+          "!" + equal,
+          sig.id.text + ".length !== " + hash.id.text + ".length || !" + equal,
+        ),
+      ].some((test) =>
+        matches(guard, `if (${test}) ${guard.thenStatement.getText()}`),
+      ),
     failure,
   );
-  for (const id of [sig.id, hash.id, c, raw.id, ...(hmac ? [hmac.id] : [])])
+  for (const id of [
+    sig.id,
+    hash.id,
+    ...ids,
+    raw.id,
+    ...(hmac ? [hmac.id] : []),
+    ...(secret ? [secret.id] : []),
+  ])
     expect(
       s
         .refs(id)
@@ -146,6 +230,7 @@ export function webhook(s: Source, client: string) {
         ),
       "Signature variables or crypto are used elsewhere.",
     );
+  if (secret && secrets[0] !== statements[index + 1]) s.replace(secrets[0], "");
   const sw = statements[guardIndex + 2];
   const name = event.id.text;
   expect(
@@ -183,19 +268,27 @@ export function webhook(s: Source, client: string) {
     )) {
       const expr = access(ref);
       const field = pathOf(expr).slice(name.length + 1);
-      const id = to.startsWith("payment.")
-        ? "payment_id"
-        : to.startsWith("refund.")
-          ? "refund_id"
-          : "subscription_id";
+      const id =
+        to === "license_key.created"
+          ? "id"
+          : to.startsWith("payment.")
+            ? "payment_id"
+            : to.startsWith("refund.")
+              ? "refund_id"
+              : "subscription_id";
       expect(
         !to.startsWith("refund.") || field !== "data.id",
         "Lemon sends the order ID, Dodo sends a refund and a payment ID. Match your stored records manually.",
       );
-      const target =
-        field === "data.id"
+      const custom =
+        /^meta\.custom_data(?:\.[a-zA-Z_$][\w$]*)?$/.test(field) &&
+        /^(payment|subscription)\./.test(to);
+      const target = custom
+        ? "metadata" + field.slice("meta.custom_data".length)
+        : field === "data.id"
           ? id
-          : field === "data.attributes.user_email" && !to.startsWith("refund.")
+          : field === "data.attributes.user_email" &&
+              /^(subscription|payment)\./.test(to)
             ? "customer.email"
             : undefined;
       expect(target, "Review event payload field " + expr.getText() + ".");
@@ -212,16 +305,37 @@ export function webhook(s: Source, client: string) {
   const indent = " ".repeat(
     s.file.getLineAndCharacterOfPosition(parsed.getStart()).character,
   );
-  s.replace(crypto, "");
+
+  const signingKey = unique(s, "signingKey"),
+    verifier = unique(s, "verifier"),
+    err = unique(s, "verificationError");
+  const hook = unique(s, "Webhook"),
+    failureType = unique(s, "WebhookVerificationError"),
+    payload = unique(s, "UnwrapWebhookEvent");
+  const alias = (orig: string, id: string) =>
+    orig === id ? id : orig + " as " + id;
+  const imports = [
+    "import { " +
+      alias("Webhook", hook) +
+      ", " +
+      alias("WebhookVerificationError", failureType) +
+      ' } from "standardwebhooks";',
+    "import type { " +
+      alias("UnwrapWebhookEvent", payload) +
+      ' } from "dodopayments/resources/webhooks/webhooks";',
+  ];
+  s.replace(crypto, imports.join("\n"));
   s.replace(
     statements[index + 1],
     [
-      "let " + name + ";",
+      `const ${signingKey} = process.env.DODO_PAYMENTS_WEBHOOK_KEY;`,
+      `if (!${signingKey}) throw new Error("Missing DODO_PAYMENTS_WEBHOOK_KEY");`,
+      `const ${verifier} = new ${hook}(${signingKey});`,
+      `let ${name}: ${payload};`,
       "try {",
-      "  " + name + " = " + client + ".webhooks.unwrap(" + raw.id.text + ", {",
-      "    headers: Object.fromEntries(" + req + ".headers),",
-      "  });",
-      "} catch {",
+      `  ${name} = ${verifier}.verify(${raw.id.text}, Object.fromEntries(${req}.headers)) as ${payload};`,
+      `} catch (${err}) {`,
+      `  if (!(${err} instanceof ${failureType})) throw ${err};`,
       "  " + reject.getText(),
       "}",
     ].join("\n" + indent),

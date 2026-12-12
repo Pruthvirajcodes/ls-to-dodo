@@ -3,7 +3,7 @@ import { createTwoFilesPatch, FILE_HEADERS_ONLY } from "diff";
 import { type Note, source, sdk, expect, Review, unique, envName } from "./ast";
 import { migrateSdk } from "./sdk";
 import { webhook } from "./webhook";
-import { events } from "./events";
+import { events, reviewEvents } from "./events";
 import type { Mapping } from "./mapping";
 
 export type Input = { path: string; before: string };
@@ -15,7 +15,7 @@ export type FileResult = Input & {
 };
 export const isCode = (name: string) => /\.[cm]?[jt]sx?$/.test(name);
 const relevant =
-  /lemonsqueezy|lemon_squeezy|x-signature|\b(?:order_created|subscription_[a-z_]+)\b/i;
+  /lemonsqueezy|lemon_squeezy|x-signature|\b(?:order_created|order_refunded|license_key_created|subscription_[a-z_]+)\b/i;
 const review = (message: string, line = 1): Note => ({
   kind: "review",
   line,
@@ -37,6 +37,7 @@ function transform(input: Input, map: Mapping): FileResult {
   const eventNames = strings.filter(
     (n) =>
       Object.hasOwn(events, n.text) ||
+      Object.hasOwn(reviewEvents, n.text) ||
       (/^subscription_/.test(n.text) && ts.isCaseClause(n.parent)),
   );
   const vars = s.nodes.filter(
@@ -89,7 +90,7 @@ function transform(input: Input, map: Mapping): FileResult {
     const removedSetup = ls.length
       ? migrateSdk(s, ls, map, client + "()")
       : false;
-    if (signature) webhook(s, client + "()");
+    if (signature) webhook(s);
     expect(
       ls.length || signature,
       "Port the remaining Lemon Squeezy integration manually.",
@@ -100,22 +101,24 @@ function transform(input: Input, map: Mapping): FileResult {
         "Review remaining Lemon Squeezy references before switching.",
       );
     }
-    s.env.add("DODO_PAYMENTS_API_KEY");
-    s.env.add("DODO_PAYMENTS_ENVIRONMENT");
-    const insert = imports[0].getStart();
-    const factory = [
-      "import " + ctor + ' from "dodopayments";',
-      "",
-      "function " + client + "() {",
-      "  return new " + ctor + "({",
-      '    environment: process.env.DODO_PAYMENTS_ENVIRONMENT === "live_mode"',
-      '      ? "live_mode" : "test_mode",',
-      "  });",
-      "}",
-      "",
-    ].join(s.nl);
-    const after = s.finish();
-    const output = after.slice(0, insert) + factory + after.slice(insert);
+    if (ls.length) {
+      s.env.add("DODO_PAYMENTS_API_KEY");
+      s.env.add("DODO_PAYMENTS_ENVIRONMENT");
+      const insert = imports[0].getStart();
+      const factory = [
+        "import " + ctor + ' from "dodopayments";',
+        "",
+        "function " + client + "() {",
+        "  const mode = process.env.DODO_PAYMENTS_ENVIRONMENT;",
+        "  return new " + ctor + "({",
+        '    environment: mode === "live_mode" ? "live_mode" : "test_mode",',
+        "  });",
+        "}",
+        "",
+      ].join(s.nl);
+      s.edits.push({ start: insert, end: insert, text: factory });
+    }
+    const output = s.finish();
     const checked = source(path, output);
     expect(
       !checked.program.getSyntacticDiagnostics(checked.file).length &&
@@ -177,7 +180,17 @@ export function migrate(inputs: Input[], map: Mapping = new Map()) {
     (i) => i.path.split("/").pop() === "package.json",
   );
   const changed = files.filter((f) => f.after !== f.before);
-  const pending = files.some((f) => f.notes.some((n) => n.kind === "review"));
+  const owner = (file: Input) =>
+    manifests
+      .filter((m) =>
+        file.path.startsWith(m.path.slice(0, -"package.json".length)),
+      )
+      .sort((a, b) => b.path.length - a.path.length)[0];
+  const needsWebhook = (f: FileResult) =>
+    f.env.includes("DODO_PAYMENTS_WEBHOOK_KEY");
+  const pending = files.some(
+    (f) => f.before === f.after && f.notes.length && f.before.includes(sdk),
+  );
   for (const input of manifests) {
     const f: FileResult = { ...input, after: input.before, env: [], notes: [] };
     files.push(f);
@@ -188,17 +201,25 @@ export function migrate(inputs: Input[], map: Mapping = new Map()) {
           f.notes.push(review("Lemon Squeezy dependency retained."));
         continue;
       }
-      const dir = input.path.slice(0, -12);
-      const owns = changed.some(
-        (c) =>
-          c.path.startsWith(dir) &&
-          !manifests.some(
-            (m) =>
-              m.path.length > input.path.length &&
-              c.path.startsWith(m.path.slice(0, -12)),
-          ),
-      );
-      if (!owns) continue;
+      const owned = changed.filter((c) => owner(c) === input);
+      if (!owned.length) {
+        if (data.dependencies?.[sdk] || data.devDependencies?.[sdk])
+          f.notes.push(
+            review(
+              "Lemon Squeezy dependency retained. No migrated files in this package.",
+            ),
+          );
+        continue;
+      }
+      if (owned.some(needsWebhook) && !data.dependencies?.standardwebhooks) {
+        data.dependencies ??= {};
+        data.dependencies.standardwebhooks = "^1.4.2";
+        f.notes.push({
+          kind: "edit",
+          message: "Add standardwebhooks for local signature verification.",
+          line: 1,
+        });
+      }
       if (!data.dependencies?.dodopayments) {
         data.dependencies ??= {};
         data.dependencies.dodopayments = "^2.65.0";
@@ -215,7 +236,14 @@ export function migrate(inputs: Input[], map: Mapping = new Map()) {
             "Confirm the installed Dodo SDK supports the generated calls (tested with 2.65.0).",
           line: 1,
         });
-      if (!pending && manifests.length === 1) {
+      if (pending && (data.dependencies?.[sdk] || data.devDependencies?.[sdk]))
+        f.notes.push({
+          kind: "check",
+          message:
+            "Keep the Lemon Squeezy SDK while other modules still import it.",
+          line: 1,
+        });
+      if (!pending) {
         for (const deps of [data.dependencies, data.devDependencies])
           if (deps?.[sdk]) {
             delete deps[sdk];
@@ -237,12 +265,18 @@ export function migrate(inputs: Input[], map: Mapping = new Map()) {
       );
     }
   }
-  if (changed.length && !manifests.some((m) => m.path === "package.json"))
-    changed[0].notes.push({
-      kind: "check",
-      line: 1,
-      message: "Install dodopayments ^2.65.0 in the consuming package.",
-    });
+  for (const f of changed)
+    if (!owner(f)) {
+      f.notes.push({
+        kind: "check",
+        line: 1,
+        message:
+          "Install dodopayments ^2.65.0" +
+          (needsWebhook(f) ? " and standardwebhooks ^1.4.2" : "") +
+          " in the consuming package.",
+      });
+    }
+  for (const f of files) f.notes.sort((a, b) => a.line - b.line);
   const visible = files.filter((f) => f.notes.length);
   const edits = visible.filter((f) => f.before !== f.after);
   const patch = edits

@@ -170,12 +170,79 @@ function rewriteResult(
         !decl.parent.parent.modifiers,
       "Use a local const for the awaited SDK response.",
     );
+    let errorGuard: ts.IfStatement | undefined;
+    let errorName = "";
     let result: ts.Identifier,
       prefix = "data.data.";
     if (ts.isObjectBindingPattern(decl.name)) {
-      const [binding] = decl.name.elements;
+      const elements = decl.name.elements;
+      const binding = elements.find(
+        (b) => (b.propertyName ?? b.name).getText() === "data",
+      );
+      const err = elements.find(
+        (b) => (b.propertyName ?? b.name).getText() === "error",
+      );
+      if (err) {
+        const stmt = decl.parent.parent;
+        const block = stmt.parent;
+        expect(
+          ts.isBlock(block) &&
+            ts.isIdentifier(err.name) &&
+            !err.initializer &&
+            !err.dotDotDotToken,
+          "Review the error binding.",
+        );
+        const guard = block.statements[block.statements.indexOf(stmt) + 1];
+        const reason =
+          "Keep the existing error branch. Dodo rejects on SDK errors.";
+        expect(
+          guard &&
+            ts.isIfStatement(guard) &&
+            !guard.elseStatement &&
+            ts.isIdentifier(guard.expression) &&
+            guard.expression.text === err.name.text,
+          reason,
+        );
+        const branch =
+          ts.isBlock(guard.thenStatement) &&
+          guard.thenStatement.statements.length === 1
+            ? guard.thenStatement.statements[0]
+            : guard.thenStatement;
+        expect(
+          ts.isReturnStatement(branch) || ts.isThrowStatement(branch),
+          reason,
+        );
+        expect(
+          s
+            .refs(err.name)
+            .every(
+              (r) =>
+                r === guard.expression ||
+                (r.getStart() >= branch.getStart() &&
+                  r.end <= branch.end &&
+                  (access(r) === r ||
+                    pathOf(access(r)) === r.text + ".message")),
+            ),
+          reason,
+        );
+        expect(
+          !s
+            .refs(err.name)
+            .some(
+              (r) =>
+                r !== guard.expression &&
+                access(r) === r &&
+                !ts.isThrowStatement(r.parent),
+            ),
+          "Review how the error is exposed.",
+        );
+        errorGuard = guard;
+        errorName = err.name.text;
+        s.note(guard, "Preserve the error branch with try/catch.");
+      }
       expect(
-        decl.name.elements.length === 1 &&
+        binding &&
+          elements.length === (err ? 2 : 1) &&
           ts.isIdentifier(binding.name) &&
           !binding.initializer &&
           !binding.dotDotDotToken &&
@@ -183,7 +250,7 @@ function rewriteResult(
         "Review destructuring and error handling. Dodo throws on API errors.",
       );
       result = binding.name;
-      s.replace(decl.name, result.text);
+      if (!errorGuard) s.replace(decl.name, result.text);
       prefix = "data.";
     } else {
       expect(ts.isIdentifier(decl.name), "Review result binding.");
@@ -223,8 +290,42 @@ function rewriteResult(
             " response and error handling. Dodo throws on API errors.",
         );
     }
+    const stmt = decl.parent.parent;
+    const pad = " ".repeat(
+      s.file.getLineAndCharacterOfPosition(stmt.getStart()).character,
+    );
+    if (errorGuard) {
+      const guard = errorGuard;
+      expect(
+        !refs.some((r) => r.getStart() <= guard.end),
+        "Review data references inside the error branch.",
+      );
+      const branch = ts.isBlock(guard.thenStatement)
+        ? guard.thenStatement.statements[0]
+        : guard.thenStatement;
+      const lines = [
+        "let " + result.text + ";",
+        "try {",
+        "  " +
+          result.text +
+          " = await " +
+          replacement.replaceAll("\n", "\n  ") +
+          ";",
+        "} catch (" + errorName + ") {",
+        "  if (!(" + errorName + " instanceof Error)) throw " + errorName + ";",
+        "  " + branch.getText(),
+        "}",
+      ];
+      if (method === "createCheckout")
+        lines.push(
+          "if (!" +
+            result.text +
+            '.checkout_url) throw new Error("Missing Dodo checkout URL");',
+        );
+      s.replace(stmt, lines.join("\n" + pad), guard);
+      return;
+    }
     if (method === "createCheckout") {
-      const stmt = decl.parent.parent;
       const indent = " ".repeat(
         s.file.getLineAndCharacterOfPosition(stmt.getStart()).character,
       );
@@ -310,22 +411,33 @@ export function migrateSdk(
           const arg = call.arguments[0],
             customer = method === "getCustomer";
           const key = customer ? "CUSTOMER_ID" : "SUBSCRIPTION_ID";
-          expect(
-            call.arguments.length === 1 &&
-              arg &&
-              envName(arg)?.endsWith("_" + key),
+          const idName = customer ? "dodoCustomerId" : "dodoSubscriptionId";
+          const reason =
             "Resolve a Dodo " +
-              (customer ? "customer" : "subscription") +
-              " ID before calling " +
-              method +
-              ".",
-          );
-          const target = envName(arg)!.replace(
-            /^LEMON_?SQUEEZY_/,
-            "DODO_PAYMENTS_",
-          );
-          s.env.add(target);
-          const input = "process.env." + target + "!";
+            (customer ? "customer" : "subscription") +
+            " ID before calling " +
+            method +
+            ". Use " +
+            idName +
+            " for the mapped value.";
+          expect(call.arguments.length === 1 && arg, reason);
+          let input: string;
+          const old = envName(arg);
+          if (old?.endsWith("_" + key)) {
+            const target = old.replace(/^LEMON_?SQUEEZY_/, "DODO_PAYMENTS_");
+            s.env.add(target);
+            input = "process.env." + target + "!";
+          } else {
+            expect(pathOf(arg).split(".").at(-1) === idName, reason);
+            input = arg.getText();
+            s.note(
+              arg,
+              "Confirm " +
+                input +
+                " belongs to the authenticated account in this environment.",
+              "check",
+            );
+          }
           if (customer)
             replacement =
               client + ".customers.customerPortal.create(" + input + ")";

@@ -70,6 +70,8 @@ export function source(path: string, text: string) {
   function replace(n: ts.Node, value: string, last = n) {
     let end = last.end;
     if (!value && text.startsWith(nl, end)) end += nl.length;
+    if (!value && ts.isExpressionStatement(n) && text.startsWith(nl, end))
+      end += nl.length;
     edits.push({
       start: n.getStart(file),
       end,

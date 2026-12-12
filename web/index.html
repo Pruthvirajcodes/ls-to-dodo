@@ -19,9 +19,9 @@
         <button id="guide" aria-label="How it works">
           How it works <i data-lucide="arrow-up-right"></i>
         </button>
-        <button class="command" id="cli" aria-label="Get the ls-to-dodo CLI">
-          <span>$</span> npx ls-to-dodo <i data-lucide="download"></i>
-        </button>
+        <a href="/ls-to-dodo.tgz" download class="command" id="cli"
+          >Download CLI <i data-lucide="download"></i
+        ></a>
       </div>
     </header>
     <main class="wrap">
@@ -51,15 +51,14 @@
             multiple
             accept=".ts,.tsx,.mts,.cts,.json"
           />
+          <input hidden type="file" id="folder" webkitdirectory multiple />
           <button id="go" class="primary">
             Migrate to Dodo <i data-lucide="arrow-right"></i>
           </button>
         </div>
         <div id="desk"></div>
         <div class="status">
-          <span
-            ><i data-lucide="lock-keyhole"></i> Runs locally in your
-            browser</span
+          <span><i data-lucide="lock-keyhole"></i>Local only</span
           ><span id="stat" role="status"></span>
         </div>
       </section>
@@ -73,6 +72,23 @@
         ></a>
       </footer>
     </main>
+    <dialog id="choose">
+      <div class="heading">
+        <h2>Open TypeScript files</h2>
+        <button aria-label="Close" data-close><i data-lucide="x"></i></button>
+      </div>
+      <p>
+        Choose a folder to preserve paths across Next.js routes. Include an
+        optional ids.json at the root. Files stay in this tab.
+      </p>
+      <div class="choices">
+        <button id="chooseFiles">
+          <i data-lucide="file-code-2"></i>Select files</button
+        ><button id="chooseFolder" class="primary">
+          <i data-lucide="folder-git-2"></i>Select folder
+        </button>
+      </div>
+    </dialog>
     <dialog id="input">
       <form>
         <div class="heading">

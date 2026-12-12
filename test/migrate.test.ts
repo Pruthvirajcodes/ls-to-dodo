@@ -167,6 +167,12 @@ for (const scenario of ["saas", "store"])
             });
           try {
             await exerciseSdk(dir);
+            delete process.env.DODO_PAYMENTS_API_KEY;
+            delete process.env.DODO_PAYMENTS_WEBHOOK_KEY;
+            await expect(POST(request(body))).rejects.toThrow(
+              "Missing DODO_PAYMENTS_WEBHOOK_KEY",
+            );
+            process.env.DODO_PAYMENTS_WEBHOOK_KEY = key;
             expect((await POST(request(body))).status).toBe(204);
             expect((await POST(request(body + " "))).status).toBe(401);
             expect((await POST(request(body, new Date(0)))).status).toBe(401);
@@ -304,7 +310,7 @@ test("matches the split createHmac and Buffer.from signature pattern", () => {
   }
 ` +
     hook.slice(hook.indexOf("  const event"));
-  expect(run(alternate).patch).toContain(".webhooks.unwrap");
+  expect(run(alternate).patch).toContain(".verify(raw");
   expect(
     run(
       alternate.replace(
@@ -360,4 +366,88 @@ test("changed input aborts all --write edits before the first rename", () => {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("recognizes arrow routes, named crypto, length guard, secret and tenant metadata", () => {
+  const before = hook
+    .replace("import crypto", "import {createHmac,timingSafeEqual}")
+    .replaceAll("crypto.", "")
+    .replace(
+      "export async function POST(request: Request) {",
+      "export const POST = async (request: Request) => {",
+    )
+    .replace("process.env.LEMONSQUEEZY_WEBHOOK_SECRET!", "secret")
+    .replace(
+      "const raw =",
+      "const secret = process.env.LEMONSQUEEZY_WEBHOOK_SECRET!;\n  const raw =",
+    )
+    .replace(
+      "!signature ||",
+      "!signature || signature.length !== digest.length ||",
+    )
+    .replace("event.data.id", "event.meta.custom_data.user_id");
+  const r = run(before);
+  expect(r.env).toEqual(["DODO_PAYMENTS_WEBHOOK_KEY"]);
+  expect(r.patch).toContain("event.data.metadata.user_id");
+  expect(r.patch).not.toContain("new DodoPayments");
+});
+test("only auto-uses explicitly mapped database IDs", () => {
+  const before = read("fixtures/saas/app/api/portal/route.ts").replace(
+    "process.env.LEMONSQUEEZY_CUSTOMER_ID!",
+    "accountRow.customerId",
+  );
+  expect(run(before).review).toBe(1);
+  expect(run(before.replace("customerId", "dodoCustomerId")).patch).toContain(
+    "customerPortal.create(accountRow.dodoCustomerId)",
+  );
+});
+test("audits refunds in isolation and edits only the owning package", () => {
+  expect(run('switch (e) {case "order_refunded": break}').review).toBe(1);
+  for (const extra of [[], [{ path: "package.json", before: "{}" }]]) {
+    const r = migrate(
+      [
+        ...extra,
+        { path: "apps/web/payment.ts", before: checkout },
+        {
+          path: "apps/web/package.json",
+          before: read("fixtures/saas/package.json"),
+        },
+      ],
+      map,
+    );
+    expect(r.patch).toContain("--- a/apps/web/package.json");
+    expect(r.files[1].after).not.toContain(sdk);
+    expect(
+      r.files[0].notes.some((n) => n.message.includes("consuming package")),
+    ).toBe(false);
+  }
+});
+
+test("CLI single-file patches, invalid maps and parent ignore rules", () => {
+  const dir = mkdtempSync(resolve(".fixture-"));
+  try {
+    mkdirSync(join(dir, ".git"));
+    mkdirSync(join(dir, "web"));
+    writeFileSync(join(dir, ".gitignore"), "web/private.ts\n");
+    writeFileSync(join(dir, "web/private.ts"), hook);
+    writeFileSync(join(dir, "web/route.ts"), hook);
+    const args = [process.execPath, resolve("src/cli.ts")];
+    expect(cmd([...args, "web"], dir)).not.toContain("private.ts");
+    expect(cmd([...args, "web/route.ts"], dir)).toContain("--- a/route.ts");
+    expect(() => cmd([...args, "--map", "web/route.ts"], dir)).toThrow(
+      "Invalid --map",
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+test("inserts imports correctly after removing a hoisted setup", () => {
+  const statement = checkout.slice(
+    checkout.indexOf("lemonSqueezySetup({"),
+    checkout.indexOf("export async"),
+  );
+  const output = run(statement + checkout.replace(statement, "")).files[0]
+    .after;
+  expect(output.trimStart().startsWith("import DodoPayments")).toBe(true);
+  expect(output).toContain("checkoutSessions.create");
 });

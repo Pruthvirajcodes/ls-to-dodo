@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-import { readFileSync, readdirSync } from "node:fs";
-import { resolve, join } from "node:path";
+import { readFileSync, readdirSync, existsSync, lstatSync } from "node:fs";
+import { resolve, join, dirname, relative, basename, sep } from "node:path";
 import { parseArgs } from "node:util";
 import ignore from "ignore";
 import { migrate, isCode, type Input } from "./migrate";
@@ -8,7 +8,7 @@ import { assignment } from "./environment";
 import { parseMapping } from "./mapping";
 import { apply } from "./write";
 
-const usage = `ls-to-dodo [directory] [--map ids.json] [--write | --audit]
+const usage = `ls-to-dodo [directory or file] [--map ids.json] [--write | --audit]
 
 Default: print a unified patch on stdout and the audit on stderr.
 --map    Link LS variant IDs to Dodo product IDs.
@@ -57,7 +57,22 @@ function scan(root: string) {
       }
     }
   }
-  visit("", []);
+  const ancestors: ((p: string) => boolean)[] = [];
+  const dirs: string[] = [];
+  for (let dir = root; dirname(dir) !== dir; dir = dirname(dir)) {
+    if (dir !== root) dirs.push(dir);
+    if (existsSync(join(dir, ".git"))) {
+      for (const parent of dirs.reverse()) {
+        const file = join(parent, ".gitignore");
+        if (!existsSync(file) || !lstatSync(file).isFile()) continue;
+        const rules = ignore().add(readFileSync(file, "utf8"));
+        const prefix = relative(parent, root).split(sep).join("/") + "/";
+        ancestors.push((path) => rules.ignores(prefix + path));
+      }
+      break;
+    }
+  }
+  visit("", ancestors);
   return inputs;
 }
 
@@ -74,11 +89,37 @@ function main() {
   if (values.help) return console.log(usage);
   if (positionals.length > 1 || (values.write && values.audit))
     throw Error(usage);
-  const root = resolve(positionals[0] ?? ".");
-  const map = values.map
-    ? parseMapping(JSON.parse(readFileSync(values.map, "utf8")))
-    : undefined;
-  const inputs = scan(root);
+  const target = resolve(positionals[0] ?? ".");
+  if (!existsSync(target)) throw Error("No such file or directory: " + target);
+  const stat = lstatSync(target);
+  if (
+    !stat.isDirectory() &&
+    (!stat.isFile() ||
+      !isCode(target) ||
+      /[\x00-\x1f\\]/.test(basename(target)))
+  )
+    throw Error("Select a repository directory or TypeScript file.");
+  const root = stat.isDirectory() ? target : dirname(target);
+  let map;
+  if (values.map !== undefined) {
+    try {
+      map = parseMapping(JSON.parse(readFileSync(values.map, "utf8")));
+    } catch (err) {
+      throw Error(
+        "Invalid --map " +
+          values.map +
+          ": " +
+          (err instanceof SyntaxError
+            ? "expected JSON"
+            : err instanceof Error
+              ? err.message
+              : "cannot read file"),
+      );
+    }
+  }
+  const inputs = stat.isDirectory()
+    ? scan(root)
+    : [{ path: basename(target), before: readFileSync(target, "utf8") }];
   const report = migrate(inputs, map);
   console.error(
     "ls-to-dodo · " +
@@ -94,11 +135,18 @@ function main() {
   for (const f of report.files) {
     console.error("\n" + f.path);
     for (const n of f.notes)
-      console.error("  " + n.line + "  " + n.kind.padEnd(7) + " " + n.message);
+      console.error(
+        "  " +
+          String(n.line).padStart(4) +
+          "  " +
+          n.kind.padEnd(7) +
+          " " +
+          n.message,
+      );
   }
   if (report.env.length)
     console.error(
-      "\nConfigure before testing (SDK reads API and webhook keys automatically)\n" +
+      "\nSet these server variables before testing\n" +
         report.env.map(assignment).join("\n") +
         "\nInstall dependencies, typecheck and verify in test mode. Dodo API errors throw.",
     );
