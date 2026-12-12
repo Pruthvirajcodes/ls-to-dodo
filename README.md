@@ -32,6 +32,22 @@ git apply --check dodo.patch
 
 The audit goes to stderr. Only the unified diff goes to stdout. Review the patch, then use **one** of `git apply dodo.patch` or `npx ls-to-dodo . --map ids.json --write`. The latter edits files in place. Refresh your lockfile and run your app's typecheck and tests.
 
+## Give a coding agent the audit
+
+After installing the local CLI, run one of these from the app root.
+
+```sh
+npx ls-to-dodo . --map ids.json --prompt
+npx ls-to-dodo . --map ids.json --prompt-out MIGRATE_WITH_AGENT.md
+npx ls-to-dodo . --map ids.json --prompt-out SKILL.md
+```
+
+Omit `--map` to surface unresolved variants. The browser has the same **Agent Prompt** tab after migration. Try **Subscription transfer** for a Hono handler, usage billing, a checkout with nested metadata and an affiliate link.
+
+Paste the runbook into Claude Code, Codex, Cursor or OpenCode. For a skill-aware agent, put the downloaded file in its `ls-to-dodo/SKILL.md` directory. [AGENT_PROMPT.md](AGENT_PROMPT.md) and [SKILL.md](SKILL.md) are reusable starting points. The generated versions add your original file locations, patch summary, exact checks, manual reviews and environment variable names. Review them before sharing. They include paths, identifiers and audit messages, and omit raw patch context. The CLI refuses to overwrite a prompt file. A browser upload can be partial, so regenerate at the repository root before applying.
+
+The scanner also audits links and overlay scripts in HTML, Markdown, Vue, Svelte, Astro, Liquid, MJML, JSON, YAML and plain text. These files stay unchanged. Inspect dynamic links, external campaigns and unscanned services separately.
+
 ## Map the right price
 
 The second argument of `createCheckout` is a **variant ID**. For literal IDs, pass a JSON object keyed by variant.
@@ -67,9 +83,13 @@ Check price, currency, billing interval and mode for each variant. A product can
 
 ## Before switching traffic
 
+**The patch edits routes in place.** Work on a branch. Before deploying, move generated Dodo handlers to new URLs and restore the original LS routes, dependencies and setup for remaining accounts. Run both until the billing owner is reconciled per subscription.
+
 1. Set `DODO_PAYMENTS_API_KEY`, `DODO_PAYMENTS_ENVIRONMENT=test_mode` and the product, customer or subscription IDs in the audit. The SDK reads the API key directly. Only the exact value `live_mode` selects live traffic. Dodo throws for API errors. Check failure handling and authorization on each route.
 2. Register a separate Dodo endpoint, set `DODO_PAYMENTS_WEBHOOK_KEY`, and test delivery. Pass the raw body and the original `webhook-id`, `webhook-timestamp` and `webhook-signature` headers. Deduplicate deliveries before fulfillment. Keep a working Lemon endpoint for outstanding subscriptions.
 3. Compare [Lemon events](https://docs.lemonsqueezy.com/help/webhooks/event-types) with [Dodo events](https://docs.dodopayments.com/developer-resources/webhooks). A successful payment can be a renewal. Scheduled cancellation and loss of access are different events. Verify the end date and `cancel_at_next_billing_date` before revoking access.
+
+4. Follow [Dodo’s subscription migration procedure](https://docs.dodopayments.com/miscellaneous/subscription-migration). The app and CLI never touch vault data. Stripe coordinates the encrypted transfer. Dodo skips India-issued cards, and wallet customers must re-enroll. Reconcile every import row before stopping its LS renewal and ensure only one processor can bill on the first Dodo charge date. See the agent runbook for approval gates and rollback.
 
 ## Verification
 
@@ -79,4 +99,4 @@ bun run test
 bun run build
 ```
 
-Tests compile both fixtures before and after migration, check patch application and repeat runs, and exercise signed, tampered and stale requests with the installed SDK. They use local test keys. The production website is in `web/dist`.
+Tests compile the three fixtures before and after migration, check patch application and repeat runs, and exercise signed, tampered and stale requests with the installed SDK. They use local test keys. The production website is in `web/dist`.

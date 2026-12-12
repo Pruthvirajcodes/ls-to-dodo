@@ -952,3 +952,84 @@ aside em svg.lucide {
     top: 14px;
   }
 }
+
+.runbook .actions {
+  display: flex;
+  gap: 10px;
+  margin: 18px 0 22px;
+}
+.actions button {
+  font: 540 13px Geist;
+  border: 1px solid #515750;
+  padding: 10px 14px;
+}
+#desk #copyPrompt {
+  color: var(--dark);
+  background: var(--accent);
+  border-color: var(--accent);
+}
+#desk #copyPrompt:hover {
+  background: #dcff92;
+}
+.runbook pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: 13px/1.65 Mono;
+  color: #c1c9c1;
+  border-top: 1px solid var(--rule);
+  padding: 20px 0;
+  margin: 0;
+}
+.run-heading {
+  color: var(--accent);
+  font-weight: 550;
+}
+.run-warning {
+  color: #f5cc87;
+}
+.runbook code {
+  font: inherit;
+  color: #e8f0e4;
+}
+@media (max-width: 940px) {
+  .nav button:not(#save) svg {
+    display: none;
+  }
+}
+@media (max-width: 760px) {
+  .nav {
+    justify-content: space-between;
+  }
+  .nav button {
+    padding: 10px 4px;
+    white-space: nowrap;
+  }
+  .runbook .actions {
+    gap: 8px;
+  }
+  .actions button {
+    font-size: 12px;
+    padding: 10px 8px;
+    gap: 6px;
+  }
+  .runbook pre {
+    font-size: 12px;
+  }
+  #save {
+    margin-left: 0;
+  }
+  #save small {
+    display: none;
+  }
+  #save svg {
+    display: block;
+  }
+}
+@media (max-width: 355px) {
+  .actions button svg {
+    display: none;
+  }
+  .actions button {
+    padding: 10px 5px;
+  }
+}

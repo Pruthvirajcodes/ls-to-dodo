@@ -1,59 +1,77 @@
+// Only this group is eligible for syntax changes. Business rules still need checks.
 export const events = {
-  license_key_created: [
-    "license_key.created",
-    "Check fulfillment and license activation limits.",
-  ],
   order_created: [
     "payment.succeeded",
-    "Also fires on recurring payments. Filter renewals and deduplicate by payment ID.",
-  ],
-  subscription_created: [
-    "subscription.active",
-    "Activation can happen again. Make provisioning idempotent.",
-  ],
-  subscription_updated: [
-    "subscription.updated",
-    "Review renewals and changes to cancel_at_next_billing_date.",
-  ],
-  subscription_cancelled: [
-    "subscription.cancelled",
-    "Lemon starts a grace period. Check scheduled cancellation on subscription.updated before revoking access.",
-  ],
-  subscription_expired: [
-    "subscription.expired",
-    "Check end dates and failed renewals.",
-  ],
-  subscription_plan_changed: [
-    "subscription.plan_changed",
-    "Map product IDs before changing entitlements.",
-  ],
-  subscription_paused: [
-    "subscription.paused",
-    "Check whether access should continue during a pause.",
-  ],
-  subscription_unpaused: [
-    "subscription.unpaused",
-    "Reconcile access on resume.",
+    "Also fires on renewals. Fulfill once per payment ID and separate initial orders.",
   ],
   order_refunded: [
     "refund.succeeded",
-    "Match refunds by payment ID and handle partial amounts.",
+    "Match payment_id, deduplicate refund_id and sum partial refunds in the original currency. Revoke only under the full-refund policy.",
+  ],
+  subscription_created: [
+    "subscription.active",
+    "Activation can recur. Provision once and reconcile trials.",
+  ],
+  subscription_updated: [
+    "subscription.updated",
+    "Compare the previous state, renewal date and cancel_at_next_billing_date.",
+  ],
+  subscription_cancelled: [
+    "subscription.cancelled",
+    "LS grace runs until ends_at. Track scheduled cancellation via subscription.updated and cancel_at_next_billing_date. Revoke only at effective termination.",
+  ],
+  subscription_expired: [
+    "subscription.expired",
+    "Revoke access at actual expiry after checking paid-through time and any replacement subscription.",
+  ],
+  subscription_plan_changed: [
+    "subscription.plan_changed",
+    "Verify product, quantity, proration and entitlement changes.",
+  ],
+  subscription_paused: [
+    "subscription.paused",
+    "Check billing and access policy for the pause and its scheduled end.",
+  ],
+  subscription_unpaused: [
+    "subscription.unpaused",
+    "Reconcile paid access on unpause. Distinguish cancelled-plan recovery.",
+  ],
+  license_key_created: [
+    "license_key.created",
+    "Fulfill once. Verify product, key status and activation limits.",
   ],
 } as const;
 export type EventName = keyof typeof events;
 
 // These are possible routing choices, never literal switch substitutions.
 export const reviewEvents = {
-  subscription_payment_success: [
-    "subscription.renewed",
-    "Only for renewals. Handle the initial successful payment separately.",
-  ],
-  subscription_payment_failed: [
-    "payment.failed / subscription.on_hold",
-    "Filter by subscription and check retry state before suspending access.",
-  ],
   subscription_resumed: [
     "subscription.updated",
-    "Check the cancellation flag. Undoing cancellation differs from unpausing.",
+    "Detect the scheduled cancellation flag clearing before ends_at. This is distinct from unpausing.",
+  ],
+  subscription_payment_success: [
+    "payment.succeeded / subscription.renewed",
+    "Use renewed for renewals only. Correlate the initial payment separately and avoid duplicate credits.",
+  ],
+  subscription_payment_failed: [
+    "payment.failed / subscription.past_due / subscription.on_hold",
+    "Match the subscription. Keep access through applicable dunning grace. Check actual hold state. subscription.failed concerns creation.",
+  ],
+  subscription_payment_recovered: [
+    "payment.succeeded / subscription.renewed",
+    "Reconcile prior failed state and current subscription. LS also sends success. Restore once.",
+  ],
+  subscription_payment_refunded: [
+    "refund.succeeded",
+    "Join the invoice to its payment and reconcile partial versus full refunds once per refund ID.",
+  ],
+  license_key_updated: [
+    "No direct event",
+    "Reconcile activation, deactivation and instance limits via the license API. Do not invent an update webhook.",
+  ],
+  subscription_migrated: [
+    "No direct event",
+    "LS reports Stripe Managed Payments migration here. Verify Dodo imports from the provider report.",
   ],
 } as const;
+export const lifecycle = { ...events, ...reviewEvents };

@@ -20,7 +20,9 @@ function fields(n: ts.Expression | undefined, allowed: string[]) {
     const key = p.name.text;
     expect(
       allowed.includes(key) && !result.has(key),
-      "Review option “" + key + "” before switching SDKs.",
+      /^[a-zA-Z0-9_]{1,48}$/.test(key)
+        ? "Review option “" + key + "” before switching SDKs."
+        : "Review unsupported checkout option.",
       p,
     );
     result.set(key, ts.isPropertyAssignment(p) ? p.initializer : p.name);
@@ -51,11 +53,20 @@ function checkout(
     expect(
       target,
       "Link variant " +
-        variant.text +
+        (/^\d+$/.test(variant.text) ? variant.text : "ID") +
         " to a pdt_ ID in --map. Product IDs alone cannot identify a variant.",
       variant,
     );
     product = JSON.stringify(target);
+    s.note(
+      variant,
+      "Confirm variant " +
+        variant.text +
+        " → " +
+        target +
+        " in the target environment.",
+      "check",
+    );
   } else {
     const key = envName(variant);
     expect(
@@ -121,26 +132,30 @@ function checkout(
     expect(
       ts.isObjectLiteralExpression(custom) &&
         custom.properties.every((p) => {
-          if (ts.isShorthandPropertyAssignment(p)) return true;
-          if (!ts.isPropertyAssignment(p) || ts.isComputedPropertyName(p.name))
+          if (
+            (!ts.isPropertyAssignment(p) &&
+              !ts.isShorthandPropertyAssignment(p)) ||
+            ts.isComputedPropertyName(p.name)
+          )
             return false;
-          const v = p.initializer;
-          return (
-            ts.isIdentifier(v) ||
-            ts.isPropertyAccessExpression(v) ||
-            ts.isStringLiteralLike(v) ||
-            ts.isNumericLiteral(v) ||
-            v.kind === ts.SyntaxKind.TrueKeyword ||
-            v.kind === ts.SyntaxKind.FalseKeyword
+          const v = ts.isShorthandPropertyAssignment(p)
+            ? p.name
+            : p.initializer;
+          if (ts.isStringLiteralLike(v)) return true;
+          if (!ts.isIdentifier(v) && !ts.isPropertyAccessExpression(v))
+            return false;
+          const type = s.program.getTypeChecker().getTypeAtLocation(v);
+          return (type.isUnion() ? type.types : [type]).every((t) =>
+            Boolean(t.flags & ts.TypeFlags.StringLike),
           );
         }),
-      "Dodo metadata must be flat strings, numbers or booleans.",
+      "Review nested, optional or non-string custom data. Confirm flat metadata and read-side types.",
       custom,
     );
     pairs.push("metadata: " + custom.getText());
     s.note(
       custom,
-      "Confirm metadata values are strings, numbers or booleans.",
+      "Verify dynamic metadata is flat, defined and compatible with the webhook consumer.",
       "check",
     );
   }
@@ -438,6 +453,11 @@ export function migrateSdk(
       imp,
     );
     for (const spec of bindings.elements) {
+      expect(
+        !spec.propertyName || ts.isIdentifier(spec.propertyName),
+        "Review quoted SDK imports manually.",
+        spec,
+      );
       const method = (spec.propertyName ?? spec.name).text;
       const refs = s.refs(spec.name);
       expect(

@@ -1,5 +1,6 @@
 import ts from "typescript";
-import { isCode } from "./paths";
+import { contentNotes, risks } from "./risks";
+import { isCode, isContent } from "./paths";
 import { createTwoFilesPatch, FILE_HEADERS_ONLY } from "diff";
 import { type Note, source, sdk, expect, Review, unique, envName } from "./ast";
 import { migrateSdk } from "./sdk";
@@ -13,9 +14,10 @@ export type FileResult = Input & {
   notes: Note[];
   env: string[];
   removedSetup?: boolean;
+  hunks?: string[];
 };
 const relevant =
-  /lemonsqueezy|lemon_squeezy|x-signature|\b(?:order_created|order_refunded|license_key_created|subscription_[a-z_]+)\b/i;
+  /lemonsqueezy|lemon_squeezy|x-signature|\b(?:checkout_data|checkoutData|variant_id|order_created|order_refunded|license_key_(?:created|updated)|lemon\.js|subscription_[a-z_]+)\b/i;
 const review = (message: string, line = 1): Note => ({
   kind: "review",
   line,
@@ -60,7 +62,37 @@ function transform(input: Input, map: Mapping): FileResult {
       (n) => n.text.includes(sdk) || n.text.includes("lemonsqueezy.com"),
     ),
   ];
-  if (!triggers.length) return result;
+  const { findings, blocksRewrite } = risks(s, triggers.length > 0);
+  if (!triggers.length && !findings.length) return result;
+  const lineOf = (node: ts.Node) =>
+    s.file.getLineAndCharacterOfPosition(node.getStart()).line + 1;
+  const manual = () => [
+    ...findings.map((n): Note => ({ ...n, kind: "review" })),
+    ...vars.map((n) =>
+      review(
+        (envName(n) ??
+          (ts.isIdentifier(n) ? n.text : "Lemon Squeezy variable")) +
+          " unchanged",
+        lineOf(n),
+      ),
+    ),
+    ...eventNames
+      .filter(
+        (n) =>
+          !Object.hasOwn(events, n.text) &&
+          !Object.hasOwn(reviewEvents, n.text),
+      )
+      .map((n) =>
+        review(
+          "Unknown subscription event. Verify routing and payload.",
+          lineOf(n),
+        ),
+      ),
+  ];
+  if (blocksRewrite || (!ls.length && !signatures.length && findings.length)) {
+    result.notes = manual();
+    return result;
+  }
   try {
     expect(
       /\.[cm]?tsx?$/.test(path),
@@ -160,7 +192,22 @@ function transform(input: Input, map: Mapping): FileResult {
     );
     result.after = output;
     result.removedSetup = removedSetup;
-    result.notes = s.notes;
+    result.notes = [
+      ...s.notes,
+      ...findings.filter(
+        (n) =>
+          !eventNames.some(
+            (e) => lineOf(e) === n.line && n.message.startsWith(e.text + " → "),
+          ),
+      ),
+    ];
+    if (ls.length)
+      result.notes.push({
+        kind: "check",
+        line: lineOf(ls[0]),
+        message:
+          "Start in test_mode. Match keys, products and webhook credentials to the same environment.",
+      });
     result.env = [...s.env];
   } catch (e) {
     if (!(e instanceof Review)) throw e;
@@ -171,13 +218,7 @@ function transform(input: Input, map: Mapping): FileResult {
         s.file.getLineAndCharacterOfPosition(first.getStart()).line + 1,
       ),
     );
-    for (const n of new Set([...vars, ...eventNames, ...signatures]))
-      result.notes.push(
-        review(
-          n.getText() + " unchanged",
-          s.file.getLineAndCharacterOfPosition(n.getStart()).line + 1,
-        ),
-      );
+    result.notes.push(...manual());
   }
   return result;
 }
@@ -186,6 +227,16 @@ export function migrate(inputs: Input[], map: Mapping = new Map()) {
   const files = inputs
     .filter((i) => isCode(i.path))
     .map((i) => transform(i, map));
+  for (const input of inputs.filter(
+    (i) => isContent(i.path) && relevant.test(i.before),
+  )) {
+    files.push({
+      ...input,
+      after: input.before,
+      notes: contentNotes(input.before),
+      env: [],
+    });
+  }
   // Setup mutates Lemon Squeezy's shared configuration, even across modules.
   if (
     files.some(
@@ -201,6 +252,9 @@ export function migrate(inputs: Input[], map: Mapping = new Map()) {
           review(
             "Keep shared SDK setup until other Lemon Squeezy consumers are ported.",
           ),
+          ...f.notes
+            .filter((n) => n.kind === "check")
+            .map((n): Note => ({ ...n, kind: "review" })),
         ];
       }
   }
@@ -329,8 +383,8 @@ export function migrate(inputs: Input[], map: Mapping = new Map()) {
   const visible = files.filter((f) => f.notes.length);
   const edits = visible.filter((f) => f.before !== f.after);
   const patch = edits
-    .map((f) =>
-      createTwoFilesPatch(
+    .map((f) => {
+      const diff = createTwoFilesPatch(
         "a/" + f.path,
         "b/" + f.path,
         f.before,
@@ -338,8 +392,11 @@ export function migrate(inputs: Input[], map: Mapping = new Map()) {
         undefined,
         undefined,
         { headerOptions: FILE_HEADERS_ONLY },
-      ),
-    )
+      );
+      // Only line ranges enter the prompt. Context lines can contain secrets.
+      f.hunks = diff.match(/^@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@/gm) ?? [];
+      return diff;
+    })
     .join("");
   return {
     files: visible,

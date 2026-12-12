@@ -41,6 +41,7 @@ export function source(path: string, text: string) {
   // Bind only this file. No reads from the user's workspace or lib.d.ts.
   const options: ts.CompilerOptions = {
     noLib: true,
+    strictNullChecks: true,
     noResolve: true,
     allowJs: true,
     types: [],

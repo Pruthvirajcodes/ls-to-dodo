@@ -1,4 +1,5 @@
-import { isCode, skip } from "../src/paths";
+import { agentPrompt, skill } from "../src/prompt";
+import { isSource, skip } from "../src/paths";
 import { assignment, describeKey } from "../src/environment";
 import "./style.css";
 import {
@@ -6,6 +7,7 @@ import {
   ArrowRight,
   ArrowUpRight,
   Clipboard,
+  SquareTerminal,
   ChevronDown,
   FolderGit2,
   Upload,
@@ -32,6 +34,7 @@ const icons = {
   ArrowRight,
   ArrowUpRight,
   Clipboard,
+  SquareTerminal,
   ChevronDown,
   FolderGit2,
   Upload,
@@ -52,7 +55,7 @@ const icons = {
 const $ = <T extends HTMLElement = HTMLElement>(id: string) =>
   document.getElementById(id) as T;
 const icon = (key: string) => '<i data-lucide="' + key + '"></i>';
-const examples = import.meta.glob("../fixtures/**/*.{ts,json}", {
+const examples = import.meta.glob("../fixtures/**/*.{ts,json,html}", {
   eager: true,
   query: "?raw",
   import: "default",
@@ -167,6 +170,39 @@ function migrate() {
 }
 
 function panel(r: Report) {
+  if (tab === "Agent Prompt") {
+    const text = agentPrompt(r);
+    const lines = text
+      .split("\n")
+      .filter((line) => !line.startsWith("<!--"))
+      .map((line) => {
+        const kind = line.startsWith("#")
+          ? "heading"
+          : line.startsWith("**")
+            ? "warning"
+            : line.startsWith("- [ ]")
+              ? "todo"
+              : "";
+        return (
+          '<span class="run-' +
+          kind +
+          '">' +
+          esc(line).replace(/`([^`]+)`/g, "<code>$1</code>") +
+          "</span>"
+        );
+      });
+    return (
+      '<section class="runbook"><h2>Migration runbook</h2><p>Use this prompt in your coding agent. It includes audit notes and file paths. Source code stays out.</p>' +
+      '<div class="actions"><button id="copyPrompt">' +
+      icon("clipboard") +
+      'Copy Agent Prompt</button><button id="skill">' +
+      icon("download") +
+      "Download SKILL.md</button></div>" +
+      '<pre tabindex="0" aria-label="Agent prompt preview">' +
+      lines.join("\n") +
+      "</pre></section>"
+    );
+  }
   if (tab === "Events")
     return (
       "<h2>Webhook reference</h2><p>These events differ in timing and payload. See Audit for the changes in your files.</p>" +
@@ -272,6 +308,7 @@ function render() {
         Audit: "list-checks",
         Events: "webhook",
         Environment: "key-round",
+        "Agent Prompt": "square-terminal",
       })
         .map(
           ([t, i]) =>
@@ -303,9 +340,11 @@ function render() {
         '">' +
         (ext
           ? icon("braces")
-          : /\.[cm]?jsx?$/.test(item.path)
-            ? "<b>JS</b>"
-            : "<b>TS</b>") +
+          : item.path.endsWith(".html")
+            ? icon("file-code-2")
+            : /\.[cm]?jsx?$/.test(item.path)
+              ? "<b>JS</b>"
+              : "<b>TS</b>") +
         esc(item.path.replace(/^app\/api\//, "").replace(/^lib\//, "")) +
         (report?.files.length
           ? "<em>" +
@@ -383,21 +422,49 @@ desk.addEventListener("click", (e) => {
     render();
     desk.querySelector(".scroll,.details")?.scrollTo(0, y);
     return;
-  } else if ((el.id === "save" || el.id === "template") && report) {
+  } else if (el.id === "copyPrompt" && report) {
+    const text = agentPrompt(report);
+    const fallback = () => {
+      const area = document.createElement("textarea");
+      area.value = text;
+      area.style.cssText = "position:fixed;inset:0;opacity:0";
+      desk.append(area);
+      area.select();
+      try {
+        toast(
+          document.execCommand("copy")
+            ? "Agent prompt copied"
+            : "Copy unavailable. Download SKILL.md instead.",
+        );
+      } finally {
+        area.remove();
+        el.focus();
+      }
+    };
+    if (navigator.clipboard)
+      navigator.clipboard
+        .writeText(text)
+        .then(() => toast("Agent prompt copied"), fallback);
+    else fallback();
+    return;
+  } else if (["save", "template", "skill"].includes(el.id) && report) {
     const template = el.id === "template";
     const url = URL.createObjectURL(
       new Blob(
         [
-          template
-            ? report.env.map(assignment).join("\n") + "\n"
-            : report.patch,
+          el.id === "skill"
+            ? skill(agentPrompt(report))
+            : template
+              ? report.env.map(assignment).join("\n") + "\n"
+              : report.patch,
         ],
         { type: "text/plain" },
       ),
     );
     const a = document.createElement("a");
     a.href = url;
-    a.download = template ? ".env.example" : "dodo.patch";
+    a.download =
+      el.id === "skill" ? "SKILL.md" : template ? ".env.example" : "dodo.patch";
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
     return;
@@ -482,14 +549,14 @@ for (const [button, input] of [
     const files = items.filter(
       ({ path }) =>
         !path.split("/").some((part) => skip.has(part)) &&
-        (isCode(path) ||
+        (isSource(path) ||
           path.endsWith("/package.json") ||
           path === "package.json" ||
           path === "ids.json"),
     );
-    if (!files.some((f) => isCode(f.path)))
+    if (!files.some((f) => isSource(f.path)))
       return toast(
-        "Select TypeScript files with optional package.json and ids.json.",
+        "Select source files or templates with optional package.json and ids.json.",
       );
     if (
       files.some(

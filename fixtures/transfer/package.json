@@ -1,0 +1,7 @@
+{
+  "name": "teams",
+  "private": true,
+  "dependencies": {
+    "@lemonsqueezy/lemonsqueezy.js": "^4.0.0"
+  }
+}

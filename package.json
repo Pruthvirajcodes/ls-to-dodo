@@ -6,7 +6,7 @@
   "bin": {
     "ls-to-dodo": "dist/cli.js"
   },
-  "files": ["dist/cli.js"],
+  "files": ["dist/cli.js", "AGENT_PROMPT.md", "SKILL.md"],
   "engines": {
     "node": ">=22"
   },

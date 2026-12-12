@@ -39,6 +39,7 @@
             <select id="sample" aria-label="Example codebase">
               <option value="saas">Next.js App Router</option>
               <option value="store">Digital storefront</option>
+              <option value="transfer">Subscription transfer</option>
             </select>
             <i data-lucide="chevron-down"></i>
           </label>
@@ -49,7 +50,7 @@
             type="file"
             id="files"
             multiple
-            accept=".ts,.tsx,.mts,.cts,.js,.jsx,.cjs,.mjs,.json"
+            accept=".ts,.tsx,.mts,.cts,.js,.jsx,.cjs,.mjs,.json,.html,.htm,.md,.mdx,.vue,.svelte,.astro,.liquid,.mjml,.txt,.yaml,.yml"
           />
           <input hidden type="file" id="folder" webkitdirectory multiple />
           <button id="go" class="primary">
@@ -75,7 +76,7 @@
     </main>
     <dialog id="choose">
       <div class="heading">
-        <h2>Open TypeScript files</h2>
+        <h2>Open source files</h2>
         <button aria-label="Close" data-close><i data-lucide="x"></i></button>
       </div>
       <p>
@@ -153,7 +154,8 @@
       </p>
       <pre>
 npm install --no-save ./ls-to-dodo.tgz
-npx ls-to-dodo . --audit</pre>
+npx ls-to-dodo . --audit
+npx ls-to-dodo . --prompt</pre>
       <a class="primary download" href="./ls-to-dodo.tgz" download
         >Download ls-to-dodo.tgz <i data-lucide="download"></i
       ></a>
@@ -172,7 +174,10 @@ npx ls-to-dodo . --audit</pre>
           >dodo-migrate</a
         >
         to move products and customers. This tool reads TypeScript and generates
-        a patch for the code that calls Lemon Squeezy.
+        a patch for the code that calls Lemon Squeezy. Open Agent Prompt for a
+        repo-specific checklist. The patch replaces matched routes in place.
+        Keep your original webhook live alongside a separate Dodo route during
+        the transfer.
       </p>
       <h3>Install the local CLI</h3>
       <p>

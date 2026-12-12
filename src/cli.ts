@@ -1,20 +1,29 @@
 #!/usr/bin/env node
-import { readFileSync, readdirSync, existsSync, lstatSync } from "node:fs";
+import {
+  readFileSync,
+  writeFileSync,
+  readdirSync,
+  existsSync,
+  lstatSync,
+} from "node:fs";
 import { resolve, join, dirname, relative, basename, sep } from "node:path";
 import { parseArgs } from "node:util";
 import ignore from "ignore";
 import { version } from "../package.json";
-import { isCode, skip } from "./paths";
+import { isSource, skip } from "./paths";
 import { migrate, type Input } from "./migrate";
 import { assignment } from "./environment";
 import { parseMapping } from "./mapping";
+import { agentPrompt, skill } from "./prompt";
 import { apply } from "./write";
 
-const usage = `ls-to-dodo [directory or file] [--map ids.json] [--write | --audit]
+const usage = `ls-to-dodo [directory or file] [--map ids.json] [--write | --audit | --prompt | --prompt-out FILE]
 
 Default: print a unified patch on stdout and the audit on stderr.
 --map    Link LS variant IDs to Dodo product IDs.
 --audit  Only show the report.
+--prompt Print a repo-specific migration prompt instead of a patch.
+--prompt-out FILE  Create a Markdown runbook (use SKILL.md for skill frontmatter).
 -v       Show version.
 --write  Apply the displayed changes to disk. Review files stay untouched.
 `;
@@ -41,7 +50,7 @@ function scan(root: string) {
       if (entry.isDirectory()) visit(path + "/", filters);
       else if (
         entry.isFile() &&
-        (isCode(path) || entry.name === "package.json")
+        (isSource(path) || entry.name === "package.json")
       ) {
         if (/[\x00-\x1f\\]/.test(path))
           throw Error("Unsupported character in path.");
@@ -75,6 +84,8 @@ function main() {
       map: { type: "string" },
       write: { type: "boolean" },
       audit: { type: "boolean" },
+      prompt: { type: "boolean" },
+      "prompt-out": { type: "string" },
       version: { type: "boolean", short: "v" },
       help: { type: "boolean", short: "h" },
     },
@@ -82,7 +93,13 @@ function main() {
   if (values.version) return console.log(version);
   if (values.map === "") throw Error("Provide a path to the --map JSON file.");
   if (values.help) return console.log(usage);
-  if (positionals.length > 1 || (values.write && values.audit))
+  const out = values["prompt-out"];
+  if (out !== undefined && !/\.md$/i.test(out))
+    throw Error("--prompt-out requires a new .md file.");
+  if (
+    positionals.length > 1 ||
+    [values.write, values.audit, values.prompt, out].filter(Boolean).length > 1
+  )
     throw Error(usage);
   const target = resolve(positionals[0] ?? ".");
   if (!existsSync(target)) throw Error("No such file or directory: " + target);
@@ -90,7 +107,7 @@ function main() {
   if (
     !stat.isDirectory() &&
     (!stat.isFile() ||
-      !isCode(target) ||
+      !isSource(target) ||
       /[\x00-\x1f\\]/.test(basename(target)))
   )
     throw Error("Select a repository directory or TypeScript file.");
@@ -145,7 +162,20 @@ function main() {
         report.env.map(assignment).join("\n") +
         "\nInstall dependencies, typecheck and verify in test mode. Dodo API errors throw.",
     );
-  if (values.write) {
+  if (values.prompt || out) {
+    const prompt = agentPrompt(report);
+    if (!out) process.stdout.write(prompt);
+    else {
+      if (existsSync(out))
+        throw Error("--prompt-out refuses to overwrite " + out);
+      writeFileSync(
+        out,
+        basename(out) === "SKILL.md" ? skill(prompt) : prompt,
+        { flag: "wx", mode: 0o600 },
+      );
+      console.error("Wrote " + out);
+    }
+  } else if (values.write) {
     const edits = report.files.filter((f) => f.before !== f.after);
     apply(root, edits);
     console.error(

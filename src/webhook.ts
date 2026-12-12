@@ -323,11 +323,7 @@ export function webhook(s: Source) {
               /^(subscription|payment)\./.test(to)
             ? "customer.email"
             : undefined;
-      expect(
-        target,
-        "Review event payload field " + expr.getText() + ".",
-        expr,
-      );
+      expect(target, "Review unsupported event payload field.", expr);
       const accessPath = name + ".data." + target;
       if (custom) {
         s.note(
