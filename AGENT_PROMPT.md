@@ -58,7 +58,7 @@ These are routing candidates. Compare payloads and entitlement timing before cha
 - subscription_plan_changed → subscription.plan_changed. Verify product, quantity, proration and entitlement changes.
 - subscription_paused → subscription.paused. Check billing and access policy for the pause and its scheduled end.
 - subscription_unpaused → subscription.unpaused. Reconcile paid access on unpause. Distinguish cancelled-plan recovery.
-- license_key_created → license_key.created. Fulfill once. Verify product, key status and activation limits.
+- license_key_created → license_key.created. Fulfill once. Verify product, key status and activation limits. For auto-fulfilled grants, check entitlement_grant.created with Delivered status instead of waiting for another delivery event.
 - subscription_resumed → subscription.updated. Detect the scheduled cancellation flag clearing before ends_at. This is distinct from unpausing.
 - subscription_payment_success → payment.succeeded / subscription.renewed. Use renewed for renewals only. Correlate the initial payment separately and avoid duplicate credits.
 - subscription_payment_failed → payment.failed / subscription.past_due / subscription.on_hold. Match the subscription. Keep access through applicable dunning grace. Check hold state and dunning.started. subscription.failed concerns creation.

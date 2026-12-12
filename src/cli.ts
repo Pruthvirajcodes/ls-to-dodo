@@ -110,7 +110,7 @@ function main() {
       !isSource(target) ||
       /[\x00-\x1f\\]/.test(basename(target)))
   )
-    throw Error("Select a repository directory or TypeScript file.");
+    throw Error("Select a repository directory, source file or template.");
   const root = stat.isDirectory() ? target : dirname(target);
   let map;
   if (values.map !== undefined) {

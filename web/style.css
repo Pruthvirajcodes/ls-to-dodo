@@ -889,9 +889,6 @@ aside em svg.lucide {
   .tools button {
     font-size: 10px;
   }
-  #save svg {
-    display: none;
-  }
   .nav button {
     padding: 8px 4px;
     font-size: 10px;
@@ -1020,9 +1017,6 @@ aside em svg.lucide {
   }
   #save small {
     display: none;
-  }
-  #save svg {
-    display: block;
   }
 }
 @media (max-width: 355px) {

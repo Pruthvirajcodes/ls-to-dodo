@@ -45,6 +45,7 @@ const keys: [RegExp, string][] = [
   ],
 ];
 function linkRisk(value: string) {
+  value = value.replace(/\bdocs\.lemonsqueezy\.com\b/gi, "");
   if (/(?:^|[\/\s"'])lemon\.js\b/i.test(value)) return overlay;
   if (/\bapi\.lemonsqueezy\.com\b/i.test(value))
     return "Port this REST call to the Dodo SDK and validate the request, response and error handling.";

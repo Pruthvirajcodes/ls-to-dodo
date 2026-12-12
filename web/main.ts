@@ -180,16 +180,11 @@ function panel(r: Report) {
           ? "heading"
           : line.startsWith("**")
             ? "warning"
-            : line.startsWith("- [ ]")
-              ? "todo"
-              : "";
-        return (
-          '<span class="run-' +
-          kind +
-          '">' +
-          esc(line).replace(/`([^`]+)`/g, "<code>$1</code>") +
-          "</span>"
-        );
+            : "";
+        const content = esc(line).replace(/`([^`]+)`/g, "<code>$1</code>");
+        return kind
+          ? '<span class="run-' + kind + '">' + content + "</span>"
+          : content;
       });
     return (
       '<section class="runbook"><h2>Migration runbook</h2><p>Use this prompt in your coding agent. It includes audit notes and file paths. Source code stays out.</p>' +

@@ -205,3 +205,23 @@ test("review remains conservative with mixed modules, REST payloads and optional
     ),
   ).not.toContain("untrusted details");
 });
+
+test("keep mapped customer expressions local to the patch", () => {
+  const before = read("fixtures/transfer/portal.ts").replace(
+    "getCustomer(dodoCustomerId)",
+    'getCustomer(row["private label"].dodoCustomerId)',
+  );
+  const r = run(before);
+  expect(r.patch).toContain('row["private label"].dodoCustomerId');
+  expect(agentPrompt(r)).not.toContain("private label");
+});
+test("ignore documentation hosts without missing checkout links on the same line", () => {
+  const docs = "[Guide](https://docs.lemonsqueezy.com/help/checkout)";
+  expect(notes(docs, "README.md")).toBe("");
+  expect(
+    notes(
+      docs + " [Buy](https://shop.lemonsqueezy.com/checkout/buy/123)",
+      "README.md",
+    ),
+  ).toContain("first-party");
+});

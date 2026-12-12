@@ -544,7 +544,7 @@ export function migrateSdk(
             s.note(
               arg,
               "Confirm " +
-                input +
+                idName +
                 " belongs to the authenticated account in this environment.",
               "check",
             );

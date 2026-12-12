@@ -38,7 +38,7 @@ export const events = {
   ],
   license_key_created: [
     "license_key.created",
-    "Fulfill once. Verify product, key status and activation limits.",
+    "Fulfill once. Verify product, key status and activation limits. For auto-fulfilled grants, check entitlement_grant.created with Delivered status instead of waiting for another delivery event.",
   ],
 } as const;
 export type EventName = keyof typeof events;
