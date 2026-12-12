@@ -227,22 +227,33 @@ export function migrate(inputs: Input[], map: Mapping = new Map()) {
   const files = inputs
     .filter((i) => isCode(i.path))
     .map((i) => transform(i, map));
+  // Only runtime consumers depend on shared LS setup. Documentation can
+  // mention the package and have real checkout links at the same time.
+  let pending = files.some(
+    (f) => f.before === f.after && f.notes.length && f.before.includes(sdk),
+  );
   for (const input of inputs.filter(
     (i) => isContent(i.path) && relevant.test(i.before),
   )) {
-    files.push({
-      ...input,
-      after: input.before,
-      notes: contentNotes(input.before),
-      env: [],
-    });
+    const notes = contentNotes(input.before);
+    if (
+      /\.(?:vue|svelte|astro|html?|mdx)$/i.test(input.path) &&
+      input.before.includes(sdk)
+    ) {
+      const imports = ts.preProcessFile(input.before, true, true).importedFiles;
+      for (const ref of imports.filter((r) => r.fileName === sdk)) {
+        pending = true;
+        notes.push(
+          review(
+            "Port this embedded SDK import before removing shared Lemon Squeezy setup.",
+            input.before.slice(0, ref.pos).split("\n").length,
+          ),
+        );
+      }
+    }
+    files.push({ ...input, after: input.before, notes, env: [] });
   }
-  // Setup mutates Lemon Squeezy's shared configuration, even across modules.
-  if (
-    files.some(
-      (f) => f.before === f.after && f.before.includes(sdk) && f.notes.length,
-    )
-  ) {
+  if (pending) {
     for (const f of files)
       if (f.removedSetup) {
         f.after = f.before;
@@ -271,9 +282,6 @@ export function migrate(inputs: Input[], map: Mapping = new Map()) {
       .sort((a, b) => b.path.length - a.path.length)[0];
   const needsWebhook = (f: FileResult) =>
     f.env.includes("DODO_PAYMENTS_WEBHOOK_KEY");
-  const pending = files.some(
-    (f) => f.before === f.after && f.notes.length && f.before.includes(sdk),
-  );
   for (const input of manifests) {
     const f: FileResult = { ...input, after: input.before, env: [], notes: [] };
     files.push(f);

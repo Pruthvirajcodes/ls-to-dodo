@@ -1,5 +1,5 @@
 import { agentPrompt, skill } from "../src/prompt";
-import { isSource, skip } from "../src/paths";
+import { isCode, isSource, skip } from "../src/paths";
 import { assignment, describeKey } from "../src/environment";
 import "./style.css";
 import {
@@ -340,7 +340,7 @@ function render() {
         '">' +
         (ext
           ? icon("braces")
-          : item.path.endsWith(".html")
+          : !isCode(item.path)
             ? icon("file-code-2")
             : /\.[cm]?jsx?$/.test(item.path)
               ? "<b>JS</b>"
@@ -554,7 +554,7 @@ for (const [button, input] of [
           path === "package.json" ||
           path === "ids.json"),
     );
-    if (!files.some((f) => isSource(f.path)))
+    if (!files.some((f) => f.path !== "ids.json" && isSource(f.path)))
       return toast(
         "Select source files or templates with optional package.json and ids.json.",
       );

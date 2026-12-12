@@ -1,7 +1,14 @@
 import hljs from "highlight.js/lib/core";
 import ts from "highlight.js/lib/languages/typescript";
 import json from "highlight.js/lib/languages/json";
+import xml from "highlight.js/lib/languages/xml";
+import yaml from "highlight.js/lib/languages/yaml";
+import markdown from "highlight.js/lib/languages/markdown";
+import { isCode } from "../src/paths";
 import { diffArrays } from "diff";
+hljs.registerLanguage("xml", xml);
+hljs.registerLanguage("yaml", yaml);
+hljs.registerLanguage("md", markdown);
 hljs.registerLanguage("ts", ts);
 hljs.registerLanguage("json", json);
 export function escape(value: string) {
@@ -16,6 +23,7 @@ function lines(text: string) {
 }
 // Highlight whole files. Reopen multiline token spans across numbered rows.
 function highlight(text: string, language: string) {
+  if (!language) return lines(text).map(escape);
   const stack: string[] = [];
   return lines(hljs.highlight(text, { language }).value).map((row) => {
     const prefix = stack.join("");
@@ -56,7 +64,17 @@ export function viewer(
   path = "",
   unified = matchMedia("(max-width:760px)").matches,
 ) {
-  const language = path.endsWith(".json") ? "json" : "ts";
+  const language = /\.json$/i.test(path)
+    ? "json"
+    : /\.mdx?$/i.test(path)
+      ? "md"
+      : /\.ya?ml$/i.test(path)
+        ? "yaml"
+        : /\.(?:html?|vue|svelte|astro|liquid|mjml)$/i.test(path)
+          ? "xml"
+          : !path || isCode(path)
+            ? "ts"
+            : "";
   const old = highlight(before, language);
   if (!after || before === after)
     return (

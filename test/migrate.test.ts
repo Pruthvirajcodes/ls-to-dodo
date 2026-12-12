@@ -546,3 +546,73 @@ test("keeps the original 502 branch when the checkout URL is assigned to a local
   expect(after).toContain("const url=checkout.checkout_url");
   expect(after).not.toContain("Missing Dodo checkout URL");
 });
+
+test("documentation links do not hold SDK setup or block dependency cleanup", () => {
+  const app = [
+    { path: "route.ts", before: checkout },
+    { path: "package.json", before: read("fixtures/saas/package.json") },
+  ];
+  const r = migrate(
+    [
+      ...app,
+      {
+        path: "README.md",
+        before: "Uses " + sdk + " and https://shop.lemonsqueezy.com/checkout",
+      },
+    ],
+    map,
+  );
+  expect(r.changed).toBe(2);
+  expect(r.review).toBe(1);
+  expect(r.files.find((f) => f.path === "package.json")?.after).not.toContain(
+    sdk,
+  );
+  const embedded = migrate(
+    [
+      ...app,
+      {
+        path: "billing.vue",
+        before:
+          '<script setup lang="ts">import { getCustomer } from "' +
+          sdk +
+          '";</script>',
+      },
+    ],
+    map,
+  );
+  expect(embedded.patch).toBe("");
+});
+
+test("using a URL as a result does not count as checking it", () => {
+  for (const use of [
+    'process.env.NODE_ENV ? url : "/mock"',
+    "fallback ?? url",
+    "enabled && url",
+    "fallback || url",
+  ]) {
+    const before = checkout
+      .replace(
+        "return Response.json",
+        "const url=checkout.data?.data.attributes.url; return Response.json",
+      )
+      .replace("url: checkout.data?.data.attributes.url", "url: " + use);
+    expect(run(before).files[0].after).toContain("Missing Dodo checkout URL");
+  }
+});
+test("review webhook metadata before passing its union type to application logic", () => {
+  for (const code of [
+    "grant(event.meta.custom_data.user_id);",
+    "const uid=event.meta.custom_data.user_id; grant(uid);",
+  ]) {
+    const r = run(
+      hook.replace('console.info("Paid", event.data.id);', code) +
+        "\ndeclare function grant(uid: string): void;",
+    );
+    expect(r.patch).toBe("");
+    expect(
+      r.files[0].notes.some(
+        (n) => n.kind === "review" && n.message.includes("metadata"),
+      ),
+    ).toBe(true);
+  }
+});

@@ -66,8 +66,8 @@ These are routing candidates. Compare payloads and entitlement timing before cha
 - license_key_created → license_key.created. Fulfill once. Verify product, key status and activation limits.
 - subscription_resumed → subscription.updated. Detect the scheduled cancellation flag clearing before ends_at. This is distinct from unpausing.
 - subscription_payment_success → payment.succeeded / subscription.renewed. Use renewed for renewals only. Correlate the initial payment separately and avoid duplicate credits.
-- subscription_payment_failed → payment.failed / subscription.past_due / subscription.on_hold. Match the subscription. Keep access through applicable dunning grace. Check actual hold state. subscription.failed concerns creation.
-- subscription_payment_recovered → payment.succeeded / subscription.renewed. Reconcile prior failed state and current subscription. LS also sends success. Restore once.
+- subscription_payment_failed → payment.failed / subscription.past_due / subscription.on_hold. Match the subscription. Keep access through applicable dunning grace. Check hold state and dunning.started. subscription.failed concerns creation.
+- subscription_payment_recovered → dunning.recovered / subscription.active. Dunning recovery follows a successful retry after a payment method update. Reconcile payment.succeeded and subscription.renewed against prior failed state. LS also sends success. Restore once.
 - subscription_payment_refunded → refund.succeeded. Join the invoice to its payment and reconcile partial versus full refunds once per refund ID.
 - license_key_updated → No direct event. Reconcile activation, deactivation and instance limits via the license API. Do not invent an update webhook.
 - subscription_migrated → No direct event. LS reports Stripe Managed Payments migration here. Verify Dodo imports from the provider report.

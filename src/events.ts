@@ -55,11 +55,11 @@ export const reviewEvents = {
   ],
   subscription_payment_failed: [
     "payment.failed / subscription.past_due / subscription.on_hold",
-    "Match the subscription. Keep access through applicable dunning grace. Check actual hold state. subscription.failed concerns creation.",
+    "Match the subscription. Keep access through applicable dunning grace. Check hold state and dunning.started. subscription.failed concerns creation.",
   ],
   subscription_payment_recovered: [
-    "payment.succeeded / subscription.renewed",
-    "Reconcile prior failed state and current subscription. LS also sends success. Restore once.",
+    "dunning.recovered / subscription.active",
+    "Dunning recovery follows a successful retry after a payment method update. Reconcile payment.succeeded and subscription.renewed against prior failed state. LS also sends success. Restore once.",
   ],
   subscription_payment_refunded: [
     "refund.succeeded",

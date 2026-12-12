@@ -331,6 +331,24 @@ export function webhook(s: Source) {
           "Confirm metadata keys and value types. Dodo permits strings, numbers and booleans.",
           "check",
         );
+        // JSON.parse previously erased the field type. A consumer accepting
+        // strings alone cannot safely receive Dodo's scalar union.
+        const logging =
+          ts.isCallExpression(expr.parent) &&
+          [
+            "console.info",
+            "console.log",
+            "console.debug",
+            "console.warn",
+            "console.error",
+          ].includes(pathOf(expr.parent.expression)) &&
+          expr.parent.arguments.includes(expr);
+        expect(
+          logging ||
+            (ts.isVariableDeclaration(expr.parent) && expr.parent.type),
+          "Validate the metadata field as a string, number or boolean before passing it to application code.",
+          expr,
+        );
         if (ts.isVariableDeclaration(expr.parent) && expr.parent.type) {
           const decl = expr.parent,
             type = decl.type!.getText();

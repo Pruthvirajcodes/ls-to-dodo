@@ -361,20 +361,30 @@ function rewriteResult(
       ) {
         return s.refs(p.name).some((use) => checkedUrl(use, false));
       }
+      if (ts.isIfStatement(p)) return p.expression === expr;
+      if (ts.isConditionalExpression(p)) return p.condition === expr;
+      if (ts.isPrefixUnaryExpression(p))
+        return p.operator === ts.SyntaxKind.ExclamationToken;
+      if (!ts.isBinaryExpression(p)) return false;
+      const op = p.operatorToken.kind;
+      if (
+        [
+          ts.SyntaxKind.QuestionQuestionToken,
+          ts.SyntaxKind.BarBarToken,
+          ts.SyntaxKind.AmpersandAmpersandToken,
+        ].includes(op)
+      )
+        return p.left === expr;
+      const other = p.left === expr ? p.right : p.left;
       return (
-        ts.isIfStatement(p) ||
-        ts.isConditionalExpression(p) ||
-        ts.isPrefixUnaryExpression(p) ||
-        (ts.isBinaryExpression(p) &&
-          [
-            ts.SyntaxKind.QuestionQuestionToken,
-            ts.SyntaxKind.BarBarToken,
-            ts.SyntaxKind.AmpersandAmpersandToken,
-            ts.SyntaxKind.EqualsEqualsToken,
-            ts.SyntaxKind.EqualsEqualsEqualsToken,
-            ts.SyntaxKind.ExclamationEqualsToken,
-            ts.SyntaxKind.ExclamationEqualsEqualsToken,
-          ].includes(p.operatorToken.kind))
+        [
+          ts.SyntaxKind.EqualsEqualsToken,
+          ts.SyntaxKind.EqualsEqualsEqualsToken,
+          ts.SyntaxKind.ExclamationEqualsToken,
+          ts.SyntaxKind.ExclamationEqualsEqualsToken,
+        ].includes(op) &&
+        (other.kind === ts.SyntaxKind.NullKeyword ||
+          (ts.isIdentifier(other) && other.text === "undefined"))
       );
     };
     const needsUrlGuard =
