@@ -2,6 +2,8 @@
 
 [dodo-migrate](https://github.com/dodopayments/dodo-migrate) moves your data. **ls-to-dodo moves your code.**
 
+**Live:** [pruthvii.com/ls-to-dodo](https://pruthvii.com/ls-to-dodo/)
+
 Preview a patch for a TypeScript app that uses Lemon Squeezy. The CLI and the browser use the same TypeScript compiler pass. Neither needs payment credentials or calls a payment API.
 
 ## Try it

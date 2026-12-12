@@ -1,0 +1,23 @@
+{
+  "name": "ls-to-dodo",
+  "compatibility_date": "2026-06-11",
+  "main": "worker/index.ts",
+  "workers_dev": true,
+  "routes": [
+    {
+      "pattern": "pruthvii.com/ls-to-dodo",
+      "zone_name": "pruthvii.com"
+    },
+    {
+      "pattern": "pruthvii.com/ls-to-dodo/*",
+      "zone_name": "pruthvii.com"
+    }
+  ],
+  "assets": {
+    "directory": "./web/dist",
+    "binding": "ASSETS"
+  },
+  "observability": {
+    "enabled": true
+  }
+}

@@ -3,4 +3,5 @@ node_modules
 dist
 web/dist
 .verification
+.wrangler
 web/public/ls-to-dodo.tgz

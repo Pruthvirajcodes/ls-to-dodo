@@ -11,5 +11,5 @@
     "noUnusedLocals": true,
     "noUnusedParameters": true
   },
-  "include": ["src", "web/*.ts", "test"]
+  "include": ["src", "web/*.ts", "worker", "test"]
 }
