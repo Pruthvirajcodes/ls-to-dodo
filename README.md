@@ -1,21 +1,29 @@
 # ls-to-dodo
 
-[dodo-migrate](https://github.com/dodopayments/dodo-migrate) moves your data. **ls-to-dodo moves your code.**
+Preview a patch that switches your TypeScript app from Lemon Squeezy to Dodo Payments. Review changes to checkout, subscriptions and webhooks side by side. The audit flags code that needs a manual decision.
 
-**Live:** [pruthvii.com/ls-to-dodo](https://pruthvii.com/ls-to-dodo/)
+The browser and CLI both run locally, without payment credentials. For products and customers, use Dodo's separate [data migration tool](https://github.com/dodopayments/dodo-migrate).
 
-Preview a patch for a TypeScript app that uses Lemon Squeezy. The CLI and the browser use the same TypeScript compiler pass. Neither needs payment credentials or calls a payment API.
+![Next.js checkout diff showing createCheckout replaced by checkoutSessions.create](docs/checkout-diff.png)
 
-## Try it
+## Try the example
 
-With Bun installed, run these from the project root.
+With [Bun](https://bun.sh/) installed, run these commands.
 
 ```sh
+git clone https://github.com/Pruthvirajcodes/ls-to-dodo.git
+cd ls-to-dodo
 bun install --frozen-lockfile
 bun run dev
 ```
 
-Choose **Migrate to Dodo** to compare the Next.js routes, or try the digital storefront to see a skipped file. Paste a module or select files with an optional `ids.json`. Source stays in the browser. Choose a folder to keep nested paths. Individual files use their base names. The browser skips common build directories and accepts up to 150 files or 500 KB. Use the CLI for larger projects and Git ignore rules.
+Open the local URL and click **Migrate to Dodo**. The [Next.js example](fixtures/saas) changes five files. Switch to **Digital storefront** to see why the audit skips the license handler.
+
+To try your own code, paste a module or select files with an optional `ids.json`. Choose a folder to keep nested paths. Individual files use their base names. The browser skips common build directories and accepts up to 150 files or 500 KB. Use the CLI for larger projects and Git ignore rules.
+
+## Run the CLI
+
+From the repo root, build the CLI and check the example patch without changing any files in the example.
 
 ```sh
 bun run build
