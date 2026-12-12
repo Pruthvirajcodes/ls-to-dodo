@@ -451,3 +451,86 @@ test("inserts imports correctly after removing a hoisted setup", () => {
   expect(output.trimStart().startsWith("import DodoPayments")).toBe(true);
   expect(output).toContain("checkoutSessions.create");
 });
+
+describe("real-world billing routes", () => {
+  test("keeps the client factory below all imports and allows object properties named Error", () => {
+    const before =
+      'import {URL} from "node:url";\n' +
+      checkout +
+      '\nconst labels = {Error: "failed"};\n';
+    const after = run(before).files[0].after;
+    expect(after).toContain("function dodo()");
+    expect(after.lastIndexOf("import ")).toBeLessThan(
+      after.indexOf("function dodo()"),
+    );
+    expect(run("const process = {env:{}};\n" + checkout).review).toBe(1);
+  });
+  test("retains defensive URL branches", () => {
+    const before = checkout.replace(
+      "return Response.json",
+      "if (!checkout.data?.data.attributes.url) return new Response(null, {status:502}); return Response.json",
+    );
+    const after = run(before).files[0].after;
+    expect(after).toContain("if (!checkout.checkout_url) return new Response");
+    expect(after).not.toContain("Missing Dodo checkout URL");
+  });
+  test("points at the specific option that stopped migration", () => {
+    const before = checkout.replace(
+      "productOptions:",
+      "customPrice: 999, productOptions:",
+    );
+    const reason = run(before).files[0].notes.find((n) =>
+      n.message.includes("customPrice"),
+    )!;
+    expect(before.split("\n")[reason.line - 1]).toContain("customPrice");
+  });
+  test("understands namespace crypto and default signature values but refuses leftover signatures", () => {
+    const before = hook
+      .replace("import crypto", "import * as crypto")
+      .replace('get("X-Signature")', 'get("X-Signature") ?? ""');
+    expect(run(before).changed).toBe(1);
+    expect(
+      run(before + '\nconst extra = headers.get("X-Signature")').review,
+    ).toBe(1);
+  });
+  test("typed custom fields and optional emails compile under strict TS", () => {
+    const dir = mkdtempSync(resolve(".fixture-"));
+    try {
+      const typed = hook.replace(
+        'console.info("Paid", event.data.id);',
+        "const uid:string=event.meta.custom_data.user_id; console.info(uid);",
+      );
+      const optional = read("fixtures/store/checkout.ts").replace(
+        "email: string",
+        "email: string | undefined",
+      );
+      for (const [i, code] of [typed, optional].entries()) {
+        const result = run(code);
+        expect(result.changed).toBe(1);
+        writeFileSync(join(dir, i + ".ts"), result.files[0].after);
+      }
+      cmd(
+        [
+          process.execPath,
+          resolve("node_modules/typescript/bin/tsc"),
+          "--strict",
+          "--skipLibCheck",
+          "--noEmit",
+          "--target",
+          "es2022",
+          "--module",
+          "esnext",
+          "--moduleResolution",
+          "bundler",
+          "--types",
+          "node",
+          "0.ts",
+          "1.ts",
+        ],
+        dir,
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 15000);
+});

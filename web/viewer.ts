@@ -35,7 +35,9 @@ function line(
   if (value === undefined) return '<div class="blank"></div>';
   const sign = kind === "del" ? "−" : kind === "add" ? "+" : "";
   return (
-    '<div class="line ' +
+    '<div data-old="' +
+    (kind === "add" ? "" : number) +
+    '" class="line ' +
     kind +
     '"><span>' +
     number +

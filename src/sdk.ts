@@ -8,17 +8,20 @@ function fields(n: ts.Expression | undefined, allowed: string[]) {
   expect(
     ts.isObjectLiteralExpression(n),
     "Inline checkout options to check their values.",
+    n,
   );
   for (const p of n.properties) {
     expect(
       (ts.isPropertyAssignment(p) || ts.isShorthandPropertyAssignment(p)) &&
         (ts.isIdentifier(p.name) || ts.isStringLiteral(p.name)),
       "Review computed or spread options.",
+      p,
     );
     const key = p.name.text;
     expect(
       allowed.includes(key) && !result.has(key),
       "Review option “" + key + "” before switching SDKs.",
+      p,
     );
     result.set(key, ts.isPropertyAssignment(p) ? p.initializer : p.name);
   }
@@ -40,6 +43,7 @@ function checkout(
         envName(store)?.endsWith("_STORE_ID") ||
         ts.isIdentifier(store)),
     "Review the checkout store and arguments.",
+    call,
   );
   let product: string;
   if (ts.isStringLiteral(variant) || ts.isNumericLiteral(variant)) {
@@ -49,6 +53,7 @@ function checkout(
       "Link variant " +
         variant.text +
         " to a pdt_ ID in --map. Product IDs alone cannot identify a variant.",
+      variant,
     );
     product = JSON.stringify(target);
   } else {
@@ -56,6 +61,7 @@ function checkout(
     expect(
       key && /_VARIANT_ID$/.test(key),
       "Map the dynamic variant to a Dodo product before checkout.",
+      variant,
     );
     const target = key
       .replace(/^LEMON_?SQUEEZY_/, "DODO_PAYMENTS_")
@@ -74,7 +80,7 @@ function checkout(
   const email = data.get("email"),
     name = data.get("name"),
     custom = data.get("custom");
-  expect(!name || email, "Dodo needs a customer email with a name.");
+  expect(!name || email, "Dodo needs a customer email with a name.", name);
   for (const value of [email, name, redirect]) {
     if (value)
       expect(
@@ -84,15 +90,33 @@ function checkout(
           ts.isPropertyAccessExpression(value) ||
           ts.isNonNullExpression(value),
         "Check checkout field types and evaluation order.",
+        value,
       );
   }
-  if (email)
-    pairs.push(
-      "customer: { email: " +
-        email.getText() +
-        (name ? ", name: " + name.getText() : "") +
-        " }",
-    );
+  if (email) {
+    const address = email.getText();
+    const customer =
+      "{ email: " +
+      address +
+      (name ? ", name: " + name.getText() + " ?? null" : "") +
+      " }";
+    if (ts.isStringLiteralLike(email)) pairs.push("customer: " + customer);
+    else {
+      expect(
+        ts.isIdentifier(email) ||
+          ts.isPropertyAccessExpression(email) ||
+          ts.isNonNullExpression(email),
+        "Review how the customer email is computed.",
+        email,
+      );
+      pairs.push("customer: " + address + " ? " + customer + " : null");
+      s.note(
+        email,
+        "Checkout collects the customer details when email is missing.",
+        "check",
+      );
+    }
+  }
   if (custom) {
     expect(
       ts.isObjectLiteralExpression(custom) &&
@@ -111,6 +135,7 @@ function checkout(
           );
         }),
       "Dodo metadata must be flat strings, numbers or booleans.",
+      custom,
     );
     pairs.push("metadata: " + custom.getText());
     s.note(
@@ -152,11 +177,18 @@ function rewriteResult(
   expect(
     ts.isAwaitExpression(parent),
     "Await the SDK call directly before migration.",
+    call,
   );
   if (method === "cancelSubscription") {
+    s.note(
+      call,
+      "Dodo keeps the subscription active until renewal. Check cancel_at_next_billing_date for scheduled cancellations.",
+      "check",
+    );
     expect(
       ts.isExpressionStatement(parent.parent),
       "Review how the cancellation result is used.",
+      call,
     );
   } else {
     const decl = parent.parent;
@@ -169,6 +201,7 @@ function rewriteResult(
         ts.isVariableStatement(decl.parent.parent) &&
         !decl.parent.parent.modifiers,
       "Use a local const for the awaited SDK response.",
+      call,
     );
     let errorGuard: ts.IfStatement | undefined;
     let errorName = "";
@@ -191,6 +224,7 @@ function rewriteResult(
             !err.initializer &&
             !err.dotDotDotToken,
           "Review the error binding.",
+          err,
         );
         const guard = block.statements[block.statements.indexOf(stmt) + 1];
         const reason =
@@ -202,6 +236,7 @@ function rewriteResult(
             ts.isIdentifier(guard.expression) &&
             guard.expression.text === err.name.text,
           reason,
+          guard ?? stmt,
         );
         const branch =
           ts.isBlock(guard.thenStatement) &&
@@ -211,6 +246,7 @@ function rewriteResult(
         expect(
           ts.isReturnStatement(branch) || ts.isThrowStatement(branch),
           reason,
+          guard,
         );
         expect(
           s
@@ -224,6 +260,7 @@ function rewriteResult(
                     pathOf(access(r)) === r.text + ".message")),
             ),
           reason,
+          guard,
         );
         expect(
           !s
@@ -235,6 +272,7 @@ function rewriteResult(
                 !ts.isThrowStatement(r.parent),
             ),
           "Review how the error is exposed.",
+          guard,
         );
         errorGuard = guard;
         errorName = err.name.text;
@@ -248,16 +286,17 @@ function rewriteResult(
           !binding.dotDotDotToken &&
           (binding.propertyName ?? binding.name).getText() === "data",
         "Review destructuring and error handling. Dodo throws on API errors.",
+        decl,
       );
       result = binding.name;
       if (!errorGuard) s.replace(decl.name, result.text);
       prefix = "data.";
     } else {
-      expect(ts.isIdentifier(decl.name), "Review result binding.");
+      expect(ts.isIdentifier(decl.name), "Review result binding.", decl);
       result = decl.name;
     }
     const refs = s.refs(result);
-    expect(refs.length, "Check the unused SDK result.");
+    expect(refs.length, "Check the unused SDK result.", decl);
     for (const ref of refs) {
       const expr = access(ref);
       const field = pathOf(expr).slice(result.text.length + 1);
@@ -275,6 +314,7 @@ function rewriteResult(
         expect(
           ts.isReturnStatement(expr.parent),
           "Review subscription status comparisons. Trial, unpaid and cancellation states differ.",
+          expr,
         );
         s.replace(expr, result.text + ".status");
         s.note(
@@ -288,8 +328,31 @@ function rewriteResult(
           "Review " +
             method +
             " response and error handling. Dodo throws on API errors.",
+          expr,
         );
     }
+    // Preserve the caller's fallback or error response before adding our own.
+    const handlesMissingUrl = refs.some((ref) => {
+      let expr: ts.Node = access(ref);
+      while (ts.isParenthesizedExpression(expr.parent)) expr = expr.parent;
+      const p = expr.parent;
+      return (
+        ts.isIfStatement(p) ||
+        ts.isConditionalExpression(p) ||
+        ts.isPrefixUnaryExpression(p) ||
+        (ts.isBinaryExpression(p) &&
+          [
+            ts.SyntaxKind.QuestionQuestionToken,
+            ts.SyntaxKind.BarBarToken,
+            ts.SyntaxKind.AmpersandAmpersandToken,
+            ts.SyntaxKind.EqualsEqualsToken,
+            ts.SyntaxKind.EqualsEqualsEqualsToken,
+            ts.SyntaxKind.ExclamationEqualsToken,
+            ts.SyntaxKind.ExclamationEqualsEqualsToken,
+          ].includes(p.operatorToken.kind))
+      );
+    });
+    const needsUrlGuard = method === "createCheckout" && !handlesMissingUrl;
     const stmt = decl.parent.parent;
     const pad = " ".repeat(
       s.file.getLineAndCharacterOfPosition(stmt.getStart()).character,
@@ -299,6 +362,7 @@ function rewriteResult(
       expect(
         !refs.some((r) => r.getStart() <= guard.end),
         "Review data references inside the error branch.",
+        guard,
       );
       const branch = ts.isBlock(guard.thenStatement)
         ? guard.thenStatement.statements[0]
@@ -316,7 +380,7 @@ function rewriteResult(
         "  " + branch.getText(),
         "}",
       ];
-      if (method === "createCheckout")
+      if (needsUrlGuard)
         lines.push(
           "if (!" +
             result.text +
@@ -325,7 +389,7 @@ function rewriteResult(
       s.replace(stmt, lines.join("\n" + pad), guard);
       return;
     }
-    if (method === "createCheckout") {
+    if (needsUrlGuard) {
       const indent = " ".repeat(
         s.file.getLineAndCharacterOfPosition(stmt.getStart()).character,
       );
@@ -360,6 +424,7 @@ export function migrateSdk(
         !imp.importClause?.name &&
         !imp.importClause?.isTypeOnly,
       "Use named SDK imports or port this import manually.",
+      imp,
     );
     for (const spec of bindings.elements) {
       const method = (spec.propertyName ?? spec.name).text;
@@ -367,6 +432,7 @@ export function migrateSdk(
       expect(
         refs.length && !spec.isTypeOnly,
         "Review unused or type-only SDK import " + method + ".",
+        spec,
       );
       for (const id of refs) {
         const call = id.parent;
@@ -375,6 +441,7 @@ export function migrateSdk(
             call.expression === id &&
             !call.typeArguments,
           "Review indirect SDK usage of " + method + ".",
+          id,
         );
         if (method === "lemonSqueezySetup") {
           const config = fields(call.arguments[0], ["apiKey"]);
@@ -386,6 +453,7 @@ export function migrateSdk(
               ts.isExpressionStatement(call.parent) &&
               call.parent.parent === s.file,
             "Review SDK initialization and how credentials are selected.",
+            call,
           );
           removedSetup = true;
           s.replace(call.parent, "");
@@ -399,6 +467,7 @@ export function migrateSdk(
             ts.isAwaitExpression(call.parent) &&
               ts.isVariableDeclaration(call.parent.parent),
             "Assign the awaited checkout to a local const.",
+            call,
           );
           replacement = checkout(s, call, map, client);
         } else {
@@ -407,6 +476,7 @@ export function migrateSdk(
               method,
             ),
             "Port " + method + " manually.",
+            call,
           );
           const arg = call.arguments[0],
             customer = method === "getCustomer";
@@ -420,7 +490,7 @@ export function migrateSdk(
             ". Use " +
             idName +
             " for the mapped value.";
-          expect(call.arguments.length === 1 && arg, reason);
+          expect(call.arguments.length === 1 && arg, reason, call);
           let input: string;
           const old = envName(arg);
           if (old?.endsWith("_" + key)) {
@@ -428,7 +498,7 @@ export function migrateSdk(
             s.env.add(target);
             input = "process.env." + target + "!";
           } else {
-            expect(pathOf(arg).split(".").at(-1) === idName, reason);
+            expect(pathOf(arg).split(".").at(-1) === idName, reason, arg);
             input = arg.getText();
             s.note(
               arg,

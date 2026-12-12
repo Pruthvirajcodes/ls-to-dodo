@@ -1,4 +1,5 @@
 import ts from "typescript";
+import { isCode } from "./paths";
 import { createTwoFilesPatch, FILE_HEADERS_ONLY } from "diff";
 import { type Note, source, sdk, expect, Review, unique, envName } from "./ast";
 import { migrateSdk } from "./sdk";
@@ -13,7 +14,6 @@ export type FileResult = Input & {
   env: string[];
   removedSetup?: boolean;
 };
-export const isCode = (name: string) => /\.[cm]?[jt]sx?$/.test(name);
 const relevant =
   /lemonsqueezy|lemon_squeezy|x-signature|\b(?:order_created|order_refunded|license_key_created|subscription_[a-z_]+)\b/i;
 const review = (message: string, line = 1): Note => ({
@@ -33,7 +33,9 @@ function transform(input: Input, map: Mapping): FileResult {
       ts.isStringLiteral(i.moduleSpecifier) && i.moduleSpecifier.text === sdk,
   );
   const strings = s.nodes.filter(ts.isStringLiteralLike);
-  const signature = strings.find((n) => n.text.toLowerCase() === "x-signature");
+  const signatures = strings.filter(
+    (n) => n.text.toLowerCase() === "x-signature",
+  );
   const eventNames = strings.filter(
     (n) =>
       Object.hasOwn(events, n.text) ||
@@ -51,13 +53,14 @@ function transform(input: Input, map: Mapping): FileResult {
   }
   const triggers = [
     ...ls,
+    ...signatures,
     ...vars,
     ...eventNames,
     ...strings.filter(
       (n) => n.text.includes(sdk) || n.text.includes("lemonsqueezy.com"),
     ),
   ];
-  if (!triggers.length && !signature) return result;
+  if (!triggers.length) return result;
   try {
     expect(
       /\.[cm]?tsx?$/.test(path),
@@ -76,37 +79,67 @@ function transform(input: Input, map: Mapping): FileResult {
       ),
       "Move payment secrets into a server module.",
     );
-    expect(
-      !s.ids.some(
-        (i) =>
-          ["process", "Object", "Error"].includes(i.text) &&
-          s.program.getTypeChecker().getSymbolAtLocation(i)?.declarations
-            ?.length,
-      ),
-      "Review shadowed globals.",
-    );
+    const shadow = s.ids.find((i) => {
+      if (!["process", "Object", "Error"].includes(i.text)) return false;
+      const p = i.parent;
+      return (
+        (ts.isVariableDeclaration(p) ||
+          ts.isBindingElement(p) ||
+          ts.isParameter(p) ||
+          ts.isFunctionDeclaration(p) ||
+          ts.isClassDeclaration(p) ||
+          ts.isImportClause(p) ||
+          ts.isImportSpecifier(p) ||
+          ts.isNamespaceImport(p)) &&
+        p.name === i
+      );
+    });
+    expect(!shadow, "Review shadowed globals.", shadow);
     const ctor = unique(s, "DodoPayments"),
       client = unique(s, "dodo");
     const removedSetup = ls.length
       ? migrateSdk(s, ls, map, client + "()")
       : false;
-    if (signature) webhook(s);
     expect(
-      ls.length || signature,
+      signatures.length <= 1,
+      "Review additional X-Signature checks in this module.",
+      signatures[1],
+    );
+    if (signatures.length) webhook(s);
+    expect(
+      ls.length || signatures.length,
       "Port the remaining Lemon Squeezy integration manually.",
     );
     for (const n of triggers) {
       expect(
         s.edits.some((e) => e.start <= n.getStart() && e.end >= n.end),
         "Review remaining Lemon Squeezy references before switching.",
+        n,
       );
     }
     if (ls.length) {
       s.env.add("DODO_PAYMENTS_API_KEY");
       s.env.add("DODO_PAYMENTS_ENVIRONMENT");
       const insert = imports[0].getStart();
+      s.edits.push({
+        start: insert,
+        end: insert,
+        text: "import " + ctor + ' from "dodopayments";' + s.nl,
+      });
+    }
+    let output = s.finish();
+    if (ls.length) {
+      const parsed = ts.createSourceFile(
+        path,
+        output,
+        ts.ScriptTarget.Latest,
+        true,
+      );
+      const last = parsed.statements.filter(ts.isImportDeclaration).at(-1)!;
+      const trailing = ts.getTrailingCommentRanges(output, last.end)?.at(-1);
+      const end = trailing?.end ?? last.end;
       const factory = [
-        "import " + ctor + ' from "dodopayments";',
+        "",
         "",
         "function " + client + "() {",
         "  const mode = process.env.DODO_PAYMENTS_ENVIRONMENT;",
@@ -116,9 +149,9 @@ function transform(input: Input, map: Mapping): FileResult {
         "}",
         "",
       ].join(s.nl);
-      s.edits.push({ start: insert, end: insert, text: factory });
+      const rest = output.slice(end).replace(/^(?:[ \t]*\r?\n)+/, "");
+      output = output.slice(0, end) + factory + s.nl + rest;
     }
-    const output = s.finish();
     const checked = source(path, output);
     expect(
       !checked.program.getSyntacticDiagnostics(checked.file).length &&
@@ -131,18 +164,14 @@ function transform(input: Input, map: Mapping): FileResult {
     result.env = [...s.env];
   } catch (e) {
     if (!(e instanceof Review)) throw e;
-    const first = triggers[0] ?? signature!;
+    const first = e.node ?? triggers[0];
     result.notes.push(
       review(
         e.message,
         s.file.getLineAndCharacterOfPosition(first.getStart()).line + 1,
       ),
     );
-    for (const n of new Set([
-      ...vars,
-      ...eventNames,
-      ...(signature ? [signature] : []),
-    ]))
+    for (const n of new Set([...vars, ...eventNames, ...signatures]))
       result.notes.push(
         review(
           n.getText() + " unchanged",
@@ -210,6 +239,21 @@ export function migrate(inputs: Input[], map: Mapping = new Map()) {
             ),
           );
         continue;
+      }
+      for (const name of [
+        "dodopayments",
+        ...(owned.some(needsWebhook) ? ["standardwebhooks"] : []),
+      ]) {
+        if (data.devDependencies?.[name]) {
+          data.dependencies ??= {};
+          data.dependencies[name] ??= data.devDependencies[name];
+          delete data.devDependencies[name];
+          f.notes.push({
+            kind: "edit",
+            line: 1,
+            message: "Move " + name + " into runtime dependencies.",
+          });
+        }
       }
       if (owned.some(needsWebhook) && !data.dependencies?.standardwebhooks) {
         data.dependencies ??= {};

@@ -3,7 +3,9 @@ import { readFileSync, readdirSync, existsSync, lstatSync } from "node:fs";
 import { resolve, join, dirname, relative, basename, sep } from "node:path";
 import { parseArgs } from "node:util";
 import ignore from "ignore";
-import { migrate, isCode, type Input } from "./migrate";
+import { version } from "../package.json";
+import { isCode, skip } from "./paths";
+import { migrate, type Input } from "./migrate";
 import { assignment } from "./environment";
 import { parseMapping } from "./mapping";
 import { apply } from "./write";
@@ -13,22 +15,12 @@ const usage = `ls-to-dodo [directory or file] [--map ids.json] [--write | --audi
 Default: print a unified patch on stdout and the audit on stderr.
 --map    Link LS variant IDs to Dodo product IDs.
 --audit  Only show the report.
+-v       Show version.
 --write  Apply the displayed changes to disk. Review files stay untouched.
 `;
 function scan(root: string) {
   const inputs: Input[] = [];
-  const skip = new Set([
-    "node_modules",
-    ".git",
-    ".next",
-    "dist",
-    "build",
-    "coverage",
-    ".turbo",
-    ".venv",
-    ".output",
-    ".cache",
-  ]);
+
   function visit(dir: string, parents: ((p: string) => boolean)[]) {
     const entries = readdirSync(join(root, dir), { withFileTypes: true });
     const filters = parents.slice();
@@ -83,9 +75,12 @@ function main() {
       map: { type: "string" },
       write: { type: "boolean" },
       audit: { type: "boolean" },
+      version: { type: "boolean", short: "v" },
       help: { type: "boolean", short: "h" },
     },
   });
+  if (values.version) return console.log(version);
+  if (values.map === "") throw Error("Provide a path to the --map JSON file.");
   if (values.help) return console.log(usage);
   if (positionals.length > 1 || (values.write && values.audit))
     throw Error(usage);
@@ -153,7 +148,9 @@ function main() {
   if (values.write) {
     const edits = report.files.filter((f) => f.before !== f.after);
     apply(root, edits);
-    console.error("Wrote " + edits.length + " files.");
+    console.error(
+      "Wrote " + edits.length + (edits.length === 1 ? " file." : " files."),
+    );
   } else if (!values.audit) process.stdout.write(report.patch);
 }
 try {

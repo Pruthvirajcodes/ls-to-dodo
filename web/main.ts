@@ -1,3 +1,4 @@
+import { isCode, skip } from "../src/paths";
 import { assignment, describeKey } from "../src/environment";
 import "./style.css";
 import {
@@ -154,6 +155,7 @@ function migrate() {
     };
   }
   go.textContent = "Analyzing…";
+  $<HTMLButtonElement>("mapping").disabled = true;
   for (const el of [
     go,
     sample,
@@ -184,6 +186,9 @@ function panel(r: Report) {
   if (tab === "Environment")
     return (
       "<h2>Environment</h2><p>Set these on your server. Keep your existing Lemon Squeezy keys until the cutover.</p>" +
+      (sample.value === "saas"
+        ? "<p>This example serves one account. For multiple tenants, load the mapped customer and subscription IDs from the authenticated account.</p>"
+        : "") +
       (r.env
         .map(
           (key) =>
@@ -211,14 +216,18 @@ function panel(r: Report) {
       : "<p>No Lemon Squeezy integration detected. Try a TypeScript file with a named SDK import or webhook handler.</p>") +
     r.files
       .map(
-        (f) =>
+        (f, fileIndex) =>
           "<h3>" +
           esc(f.path) +
           "</h3>" +
           f.notes
             .map(
               (n) =>
-                '<div class="note ' +
+                '<button data-jump="' +
+                fileIndex +
+                '" data-line="' +
+                n.line +
+                '" class="note ' +
                 n.kind +
                 '"><b>' +
                 n.kind +
@@ -226,7 +235,7 @@ function panel(r: Report) {
                 n.line +
                 "</b><span>" +
                 esc(n.message) +
-                "</span></div>",
+                "</span></button>",
             )
             .join(""),
       )
@@ -238,10 +247,12 @@ function render() {
     f = files[index];
   const diff = report?.files[index];
   const expanded = workspace.classList.contains("expanded");
-  go.innerHTML = report
-    ? icon("rotate-ccw") + "Reset"
-    : "Migrate to Dodo " + icon("arrow-right");
+  if (!go.disabled)
+    go.innerHTML = report
+      ? icon("rotate-ccw") + "Reset"
+      : "Migrate to Dodo " + icon("arrow-right");
   go.classList.toggle("reset", !!report);
+  $<HTMLButtonElement>("mapping").disabled = go.disabled;
   $("stat").textContent = report
     ? report.changed +
       " changed · " +
@@ -251,7 +262,7 @@ function render() {
       (report.checks === 1 ? " check" : " checks")
     : inputs.length +
       (inputs.length === 1 ? " file" : " files") +
-      (map ? " · ID map loaded" : "");
+      (map ? " · Map loaded" : "");
   const nav = report
     ? '<div class="nav">' +
       Object.entries({
@@ -269,16 +280,13 @@ function render() {
             '">' +
             icon(i) +
             t +
-            (t === "Audit" && report && (report.review || report.checks)
-              ? " (" + (report.review + report.checks) + ")"
-              : "") +
             "</button>",
         )
         .join("") +
       (report.patch
         ? '<button id="save" aria-label="Download patch">' +
           icon("download") +
-          "<span>Download patch</span></button>"
+          "<span>Download patch</span><small>Patch</small></button>"
         : "") +
       "</div>"
     : "";
@@ -291,7 +299,11 @@ function render() {
         '" class="' +
         (i === index ? "selected" : "") +
         '">' +
-        (ext ? icon("braces") : "<b>TS</b>") +
+        (ext
+          ? icon("braces")
+          : /\.[cm]?jsx?$/.test(item.path)
+            ? "<b>JS</b>"
+            : "<b>TS</b>") +
         esc(item.path.replace(/^app\/api\//, "").replace(/^lib\//, "")) +
         (report
           ? "<em>" +
@@ -320,7 +332,14 @@ function render() {
         zoom +
         "</div>" +
         (diff && diff.before === f.before && diff.after === f.before
-          ? '<div class="reason">' + esc(diff.notes[0].message) + "</div>"
+          ? '<div class="reason">' +
+            esc(
+              (
+                diff.notes.find((n) => !n.message.endsWith(" unchanged")) ??
+                diff.notes[0]
+              ).message,
+            ) +
+            "</div>"
           : "") +
         viewer(f.before, diff?.after, f.path) +
         "</div></div>"
@@ -337,6 +356,23 @@ function render() {
 desk.addEventListener("click", (e) => {
   const el = (e.target as HTMLElement).closest("button");
   if (!el) return;
+  if (el.dataset.jump !== undefined) {
+    index = Number(el.dataset.jump);
+    tab = "Code";
+    render();
+    const target = desk.querySelector<HTMLElement>(
+      '[data-old="' + el.dataset.line + '"]',
+    );
+    if (target) {
+      const scroller = target.parentElement!;
+      scroller.scrollTop +=
+        target.getBoundingClientRect().top -
+        scroller.getBoundingClientRect().top -
+        scroller.clientHeight / 3;
+      target.classList.add("focused");
+    }
+    return;
+  }
   if (el.dataset.file) index = Number(el.dataset.file);
   else if (el.dataset.tab) tab = el.dataset.tab;
   else if (el.id === "zoom") {
@@ -383,6 +419,26 @@ document.addEventListener("keydown", (e) => {
   }
 });
 
+$("cli").onclick = () => $<HTMLDialogElement>("install").showModal();
+const mapDialog = $<HTMLDialogElement>("mapDialog");
+const mapText = $<HTMLTextAreaElement>("mapText");
+$("mapping").onclick = () => {
+  mapText.value = map;
+  mapDialog.showModal();
+};
+mapDialog.querySelector("form")!.onsubmit = (e) => {
+  e.preventDefault();
+  if (mapText.value.length > 500000) {
+    mapText.setCustomValidity("Use the CLI for large ID maps.");
+    mapText.reportValidity();
+    return;
+  }
+  map = mapText.value.trim();
+  mapDialog.close();
+  reset();
+  migrate();
+};
+mapText.oninput = () => mapText.setCustomValidity("");
 $("guide").onclick = () => $<HTMLDialogElement>("help").showModal();
 $("paste").onclick = () => dialog.showModal();
 document
@@ -423,24 +479,13 @@ for (const [button, input] of [
     if (!items.length) return;
     const files = items.filter(
       ({ path }) =>
-        !path
-          .split("/")
-          .some((part) =>
-            [
-              ".git",
-              ".next",
-              "node_modules",
-              "dist",
-              "build",
-              "coverage",
-            ].includes(part),
-          ) &&
-        (/\.[cm]?tsx?$/.test(path) ||
+        !path.split("/").some((part) => skip.has(part)) &&
+        (isCode(path) ||
           path.endsWith("/package.json") ||
           path === "package.json" ||
           path === "ids.json"),
     );
-    if (!files.some((f) => /\.[cm]?tsx?$/.test(f.path)))
+    if (!files.some((f) => isCode(f.path)))
       return toast(
         "Select TypeScript files with optional package.json and ids.json.",
       );

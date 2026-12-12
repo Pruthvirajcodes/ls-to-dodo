@@ -245,6 +245,7 @@ footer a {
   color: inherit;
 }
 #desk {
+  color-scheme: dark;
   color: #e7e9e4;
   background: var(--dark);
   font: 13px Mono;
@@ -318,7 +319,7 @@ aside svg {
 aside em {
   font-style: normal;
   margin-left: auto;
-  color: var(--accent);
+  color: #f5cc87;
 }
 .pane {
   min-height: 0;
@@ -548,7 +549,15 @@ h3 {
 .reason {
   padding: 14px;
 }
+.key {
+  align-items: center;
+  cursor: pointer;
+}
 .key input {
+  margin: 0;
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
   accent-color: var(--accent);
 }
 .expanded {
@@ -622,6 +631,37 @@ dialog label span {
   color: #fff;
   border-radius: 6px;
   box-shadow: 0 0 0 1px #ddd;
+}
+
+#save small {
+  display: none;
+}
+button.note {
+  border-radius: 0;
+  text-align: left;
+  width: 100%;
+  justify-content: flex-start;
+  white-space: normal;
+  font-weight: 400;
+}
+.line.focused {
+  box-shadow: inset 3px 0 var(--accent);
+  background: #45462e;
+}
+#mapping {
+  font-size: 12px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  padding: 2px 4px;
+  margin-left: auto;
+  margin-right: 10px;
+}
+.download {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  text-decoration: none;
+  border-radius: 6px;
 }
 @media (max-width: 950px) {
   .wrap {
@@ -737,6 +777,10 @@ dialog label span {
     scrollbar-width: none;
     border-bottom: 1px solid var(--rule);
   }
+  aside {
+    mask-image: linear-gradient(90deg, #000 calc(100% - 22px), transparent);
+    padding-right: 23px;
+  }
   aside .bar {
     display: none;
   }
@@ -758,8 +802,12 @@ dialog label span {
   .line > span {
     font-size: 10px;
   }
+  #mapping {
+    margin-right: 1px;
+    font-size: 10px;
+  }
   .status {
-    padding: 11px;
+    padding: 11px 8px;
     flex-wrap: wrap;
     gap: 5px;
   }
@@ -776,6 +824,13 @@ dialog label span {
     min-height: 44px;
     font-size: 11px;
     padding: 13px 7px;
+  }
+  #save small {
+    display: inline;
+    font: inherit;
+  }
+  #save {
+    gap: 3px;
   }
   .nav button:not(#save) svg,
   #save span {
@@ -796,7 +851,8 @@ dialog label span {
     gap: 4px;
   }
   .mapping span {
-    display: none;
+    transform: rotate(90deg);
+    color: var(--accent);
   }
   #toast {
     width: 90%;
@@ -822,6 +878,9 @@ aside em svg.lucide {
   }
   .tools button {
     font-size: 10px;
+  }
+  #save svg {
+    display: none;
   }
   .nav button {
     padding: 8px 4px;

@@ -18,11 +18,13 @@ function variable(n: ts.Statement | undefined) {
       n.declarationList.declarations.length === 1 &&
       n.declarationList.flags & ts.NodeFlags.Const,
     "Expected a local const in the verification block.",
+    n,
   );
   const decl = n.declarationList.declarations[0];
   expect(
     ts.isIdentifier(decl.name) && decl.initializer && !decl.type,
     "Review typed or destructured webhook data.",
+    decl,
   );
   return { id: decl.name, expr: decl.initializer };
 }
@@ -72,6 +74,7 @@ export function webhook(s: Source) {
       fn.parameters.length === 1 &&
       ts.isIdentifier(fn.parameters[0].name),
     "Review webhook verification. Use raw request text and the three Standard Webhooks headers.",
+    fn,
   );
   const req = fn.parameters[0].name.text;
   const statements = fn.body.statements;
@@ -89,6 +92,7 @@ export function webhook(s: Source) {
   expect(
     index >= 0 && statements.length >= index + 6,
     "Review raw body parsing and signature verification.",
+    fn,
   );
   const raw = variable(statements[index]);
 
@@ -103,12 +107,13 @@ export function webhook(s: Source) {
           ),
       ),
   );
-  expect(secrets.length <= 1, "Review multiple signing secrets.");
+  expect(secrets.length <= 1, "Review multiple signing secrets.", secrets[1]);
   const secret = secrets[0] && variable(secrets[0]);
   if (secret)
     expect(
       !ts.getModifiers(secrets[0] as ts.VariableStatement)?.length,
       "Review exported signing secret.",
+      secrets[0],
     );
   const start = index + (secrets[0] === statements[index + 1] ? 2 : 1);
   const separateHmac =
@@ -133,10 +138,19 @@ export function webhook(s: Source) {
       crypto.importClause &&
       !crypto.importClause.isTypeOnly,
     "Review crypto imports and custom HMAC logic.",
+    crypto,
   );
   const { name: defaultImport, namedBindings } = crypto.importClause;
   const ids: ts.Identifier[] = [];
   function method(name: string) {
+    if (
+      namedBindings &&
+      ts.isNamespaceImport(namedBindings) &&
+      !defaultImport
+    ) {
+      if (!ids.length) ids.push(namedBindings.name);
+      return namedBindings.name.text + "." + name;
+    }
     if (defaultImport && !namedBindings) {
       if (!ids.length) ids.push(defaultImport);
       return defaultImport.text + "." + name;
@@ -147,11 +161,12 @@ export function webhook(s: Source) {
         ts.isNamedImports(namedBindings) &&
         namedBindings.elements.length === 2,
       "Review mixed crypto imports.",
+      namedBindings,
     );
     const spec = namedBindings.elements.find(
       (i) => (i.propertyName ?? i.name).text === name,
     );
-    expect(spec, "Review crypto bindings.");
+    expect(spec, "Review crypto bindings.", namedBindings);
     ids.push(spec.name);
     return spec.name.text;
   }
@@ -168,13 +183,17 @@ export function webhook(s: Source) {
       ?.getText();
   const failure =
     "Custom HMAC block. Verify the unmodified body with Standard Webhooks and preserve other guards.";
-  expect(key && ts.isIfStatement(guard) && !guard.elseStatement, failure);
+  expect(
+    key && ts.isIfStatement(guard) && !guard.elseStatement,
+    failure,
+    guard,
+  );
   const reject =
     ts.isBlock(guard.thenStatement) &&
     guard.thenStatement.statements.length === 1
       ? guard.thenStatement.statements[0]
       : guard.thenStatement;
-  expect(ts.isReturnStatement(reject), failure);
+  expect(ts.isReturnStatement(reject), failure, reject);
   const create = `${createHmac}("sha256", ${key})`;
   const digest = `${hmac?.id.text ?? create}.update(${raw.id.text}).digest("hex")`;
   const compare = hmac
@@ -186,10 +205,17 @@ export function webhook(s: Source) {
         matches(statements[start], `const ${hmac.id.text} = ${create}`)) &&
       ["X-Signature", "x-signature"].some((header) => {
         const read = `${req}.headers.get("${header}")`;
-        const value = hmac ? `Buffer.from(${read} || "", "utf8")` : read;
-        return matches(
-          statements[guardIndex - (hmac ? 1 : 2)],
-          `const ${sig.id.text} = ${value}`,
+        const candidates = hmac
+          ? [
+              "Buffer.from(" + read + ' || "", "utf8")',
+              "Buffer.from(" + read + ' ?? "", "utf8")',
+            ]
+          : [read, read + ' ?? ""', read + ' || ""'];
+        return candidates.some((value) =>
+          matches(
+            statements[guardIndex - (hmac ? 1 : 2)],
+            "const " + sig.id.text + " = " + value,
+          ),
         );
       }) &&
       matches(
@@ -207,6 +233,7 @@ export function webhook(s: Source) {
         matches(guard, `if (${test}) ${guard.thenStatement.getText()}`),
       ),
     failure,
+    guard,
   );
   for (const id of [
     sig.id,
@@ -229,6 +256,7 @@ export function webhook(s: Source) {
             ),
         ),
       "Signature variables or crypto are used elsewhere.",
+      id,
     );
   if (secret && secrets[0] !== statements[index + 1]) s.replace(secrets[0], "");
   const sw = statements[guardIndex + 2];
@@ -238,6 +266,7 @@ export function webhook(s: Source) {
       ts.isSwitchStatement(sw) &&
       pathOf(sw.expression) === name + ".meta.event_name",
     "Review custom event routing.",
+    sw,
   );
   s.replace(sw.expression, name + ".type");
   const handled = new Set<ts.Identifier>();
@@ -251,12 +280,14 @@ export function webhook(s: Source) {
             ts.isReturnStatement(last) ||
             ts.isThrowStatement(last))),
       "Review fallthrough between webhook cases.",
+      clause,
     );
     if (ts.isDefaultClause(clause)) continue;
     expect(
       ts.isStringLiteral(clause.expression) &&
         Object.hasOwn(events, clause.expression.text),
       "No direct Dodo event. Review this switch manually.",
+      clause,
     );
     const from = clause.expression.text as EventName;
     const [to, caution] = events[from];
@@ -279,6 +310,7 @@ export function webhook(s: Source) {
       expect(
         !to.startsWith("refund.") || field !== "data.id",
         "Lemon sends the order ID, Dodo sends a refund and a payment ID. Match your stored records manually.",
+        expr,
       );
       const custom =
         /^meta\.custom_data(?:\.[a-zA-Z_$][\w$]*)?$/.test(field) &&
@@ -291,8 +323,49 @@ export function webhook(s: Source) {
               /^(subscription|payment)\./.test(to)
             ? "customer.email"
             : undefined;
-      expect(target, "Review event payload field " + expr.getText() + ".");
-      s.replace(expr, name + ".data." + target);
+      expect(
+        target,
+        "Review event payload field " + expr.getText() + ".",
+        expr,
+      );
+      const accessPath = name + ".data." + target;
+      if (custom) {
+        s.note(
+          expr,
+          "Confirm metadata keys and value types. Dodo permits strings, numbers and booleans.",
+          "check",
+        );
+        if (ts.isVariableDeclaration(expr.parent) && expr.parent.type) {
+          const decl = expr.parent,
+            type = decl.type!.getText();
+          const stmt = decl.parent.parent;
+          expect(
+            ["string", "number", "boolean"].includes(type) &&
+              field !== "meta.custom_data" &&
+              ts.isVariableStatement(stmt) &&
+              ts.isCaseClause(stmt.parent),
+            "Review typed custom metadata.",
+            expr,
+          );
+          const start = stmt.getStart();
+          const indent = " ".repeat(
+            s.file.getLineAndCharacterOfPosition(start).character,
+          );
+          s.edits.push({
+            start,
+            end: start,
+            text:
+              "if (typeof " +
+              accessPath +
+              ' !== "' +
+              type +
+              '") throw new Error("Invalid Dodo metadata");' +
+              s.nl +
+              indent,
+          });
+        }
+      }
+      s.replace(expr, accessPath);
       handled.add(ref);
     }
   }
@@ -301,6 +374,7 @@ export function webhook(s: Source) {
       (r) => handled.has(r) || r === walk(sw.expression).find(ts.isIdentifier),
     ),
     "Review webhook payload references outside mapped cases.",
+    sw,
   );
   const indent = " ".repeat(
     s.file.getLineAndCharacterOfPosition(parsed.getStart()).character,

@@ -19,9 +19,9 @@
         <button id="guide" aria-label="How it works">
           How it works <i data-lucide="arrow-up-right"></i>
         </button>
-        <a href="/ls-to-dodo.tgz" download class="command" id="cli"
-          >Download CLI <i data-lucide="download"></i
-        ></a>
+        <button class="command" id="cli">
+          Get CLI <i data-lucide="download"></i>
+        </button>
       </div>
     </header>
     <main class="wrap">
@@ -49,7 +49,7 @@
             type="file"
             id="files"
             multiple
-            accept=".ts,.tsx,.mts,.cts,.json"
+            accept=".ts,.tsx,.mts,.cts,.js,.jsx,.cjs,.mjs,.json"
           />
           <input hidden type="file" id="folder" webkitdirectory multiple />
           <button id="go" class="primary">
@@ -59,6 +59,7 @@
         <div id="desk"></div>
         <div class="status">
           <span><i data-lucide="lock-keyhole"></i>Local only</span
+          ><button id="mapping">ID map</button
           ><span id="stat" role="status"></span>
         </div>
       </section>
@@ -118,6 +119,45 @@
         </button>
       </form>
     </dialog>
+    <dialog id="mapDialog">
+      <form>
+        <div class="heading">
+          <h2>Variant map</h2>
+          <button aria-label="Close" type="button" data-close>
+            <i data-lucide="x"></i>
+          </button>
+        </div>
+        <p>
+          Link each Lemon Squeezy variant to the Dodo product for the same
+          billing interval and price.
+        </p>
+        <textarea
+          id="mapText"
+          aria-label="Mapping JSON"
+          spellcheck="false"
+          placeholder='{"481205":"pdt_ProMonthly"}'
+        ></textarea>
+        <button class="primary">
+          Update migration <i data-lucide="arrow-right"></i>
+        </button>
+      </form>
+    </dialog>
+    <dialog id="install">
+      <div class="heading">
+        <h2>Run locally</h2>
+        <button aria-label="Close" data-close><i data-lucide="x"></i></button>
+      </div>
+      <p>
+        Save the package in the repository you want to migrate. Use Node 22 or
+        later.
+      </p>
+      <pre>
+npm install --no-save ./ls-to-dodo.tgz
+npx ls-to-dodo . --audit</pre>
+      <a class="primary download" href="./ls-to-dodo.tgz" download
+        >Download ls-to-dodo.tgz <i data-lucide="download"></i
+      ></a>
+    </dialog>
     <dialog id="help">
       <div class="heading">
         <h2>How it works</h2>
@@ -125,14 +165,19 @@
       </div>
       <p>
         Run
-        <a href="https://github.com/dodopayments/dodo-migrate">dodo-migrate</a>
+        <a
+          href="https://github.com/dodopayments/dodo-migrate"
+          target="_blank"
+          rel="noopener"
+          >dodo-migrate</a
+        >
         to move products and customers. This tool reads TypeScript and generates
         a patch for the code that calls Lemon Squeezy.
       </p>
       <h3>Install the local CLI</h3>
       <p>
-        <a href="/ls-to-dodo.tgz" download>Download ls-to-dodo.tgz</a> into your
-        repository. Use Node 22 or later.
+        <a href="./ls-to-dodo.tgz" download>Download ls-to-dodo.tgz</a> into
+        your repository. Use Node 22 or later.
       </p>
       <pre>npm install --no-save ./ls-to-dodo.tgz</pre>
       <h3>Preview a repository</h3>

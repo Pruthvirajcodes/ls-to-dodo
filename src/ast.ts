@@ -5,9 +5,20 @@ export type Note = {
   message: string;
   kind: "edit" | "review" | "check";
 };
-export class Review extends Error {}
-export function expect(ok: unknown, message: string): asserts ok {
-  if (!ok) throw new Review(message);
+export class Review extends Error {
+  constructor(
+    message: string,
+    readonly node?: ts.Node,
+  ) {
+    super(message);
+  }
+}
+export function expect(
+  ok: unknown,
+  message: string,
+  node?: ts.Node,
+): asserts ok {
+  if (!ok) throw new Review(message, node);
 }
 export function walk(root: ts.Node) {
   const nodes: ts.Node[] = [];
