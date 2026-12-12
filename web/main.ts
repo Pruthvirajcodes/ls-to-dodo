@@ -235,7 +235,9 @@ function panel(r: Report) {
                 n.line +
                 "</b><span>" +
                 esc(n.message) +
-                "</span></button>",
+                "</span>" +
+                icon("arrow-right") +
+                "</button>",
             )
             .join(""),
       )
@@ -243,7 +245,7 @@ function panel(r: Report) {
   );
 }
 function render() {
-  const files = report?.files ?? inputs,
+  const files = report?.files.length ? report.files : inputs,
     f = files[index];
   const diff = report?.files[index];
   const expanded = workspace.classList.contains("expanded");
@@ -305,7 +307,7 @@ function render() {
             ? "<b>JS</b>"
             : "<b>TS</b>") +
         esc(item.path.replace(/^app\/api\//, "").replace(/^lib\//, "")) +
-        (report
+        (report?.files.length
           ? "<em>" +
             (item.before === report.files[i].after ? "!" : icon("check")) +
             "</em>"

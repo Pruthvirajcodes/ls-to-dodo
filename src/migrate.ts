@@ -320,7 +320,12 @@ export function migrate(inputs: Input[], map: Mapping = new Map()) {
           " in the consuming package.",
       });
     }
-  for (const f of files) f.notes.sort((a, b) => a.line - b.line);
+  for (const f of files)
+    f.notes.sort(
+      (a, b) =>
+        a.line - b.line ||
+        Number(b.kind === "edit") - Number(a.kind === "edit"),
+    );
   const visible = files.filter((f) => f.notes.length);
   const edits = visible.filter((f) => f.before !== f.after);
   const patch = edits

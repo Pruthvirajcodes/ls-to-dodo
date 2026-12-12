@@ -332,10 +332,20 @@ function rewriteResult(
         );
     }
     // Preserve the caller's fallback or error response before adding our own.
-    const handlesMissingUrl = refs.some((ref) => {
+    const checkedUrl = (ref: ts.Identifier, followAlias: boolean): boolean => {
       let expr: ts.Node = access(ref);
       while (ts.isParenthesizedExpression(expr.parent)) expr = expr.parent;
       const p = expr.parent;
+      if (
+        followAlias &&
+        ts.isVariableDeclaration(p) &&
+        p.initializer === expr &&
+        ts.isIdentifier(p.name) &&
+        ts.isVariableDeclarationList(p.parent) &&
+        p.parent.flags & ts.NodeFlags.Const
+      ) {
+        return s.refs(p.name).some((use) => checkedUrl(use, false));
+      }
       return (
         ts.isIfStatement(p) ||
         ts.isConditionalExpression(p) ||
@@ -351,8 +361,9 @@ function rewriteResult(
             ts.SyntaxKind.ExclamationEqualsEqualsToken,
           ].includes(p.operatorToken.kind))
       );
-    });
-    const needsUrlGuard = method === "createCheckout" && !handlesMissingUrl;
+    };
+    const needsUrlGuard =
+      method === "createCheckout" && !refs.some((ref) => checkedUrl(ref, true));
     const stmt = decl.parent.parent;
     const pad = " ".repeat(
       s.file.getLineAndCharacterOfPosition(stmt.getStart()).character,

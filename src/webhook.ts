@@ -396,7 +396,7 @@ export function webhook(s: Source) {
       ' } from "standardwebhooks";',
     "import type { " +
       alias("UnwrapWebhookEvent", payload) +
-      ' } from "dodopayments/resources/webhooks/webhooks";',
+      ' } from "dodopayments/resources/webhooks";',
   ];
   s.replace(crypto, imports.join("\n"));
   s.replace(
@@ -407,7 +407,18 @@ export function webhook(s: Source) {
       `const ${verifier} = new ${hook}(${signingKey});`,
       `let ${name}: ${payload};`,
       "try {",
-      `  ${name} = ${verifier}.verify(${raw.id.text}, Object.fromEntries(${req}.headers)) as ${payload};`,
+      `  ${name} = ${verifier}.verify(${raw.id.text}, {`,
+      ...["webhook-id", "webhook-timestamp", "webhook-signature"].map(
+        (header) =>
+          '    "' +
+          header +
+          '": ' +
+          req +
+          '.headers.get("' +
+          header +
+          '") ?? "",',
+      ),
+      "  }) as " + payload + ";",
       `} catch (${err}) {`,
       `  if (!(${err} instanceof ${failureType})) throw ${err};`,
       "  " + reject.getText(),

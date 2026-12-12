@@ -928,3 +928,27 @@ aside em svg.lucide {
 .command:hover {
   background: #f2f4ed;
 }
+
+.nav button:focus-visible {
+  outline-offset: -3px;
+}
+.note > svg {
+  margin-left: auto;
+  color: #9ea49c;
+  align-self: center;
+}
+.note:hover > svg,
+.note:focus-visible > svg {
+  color: var(--accent);
+}
+@media (max-width: 760px) {
+  button.note {
+    position: relative;
+    padding-right: 24px;
+  }
+  .note > svg {
+    position: absolute;
+    right: 0;
+    top: 14px;
+  }
+}

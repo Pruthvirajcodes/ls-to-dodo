@@ -29,15 +29,15 @@ function highlight(text: string, language: string) {
 function line(
   value: string | undefined,
   number: string | number,
-  kind = "",
+  kind: "" | "del" | "add" | "updated" = "",
   second?: string | number,
 ) {
   if (value === undefined) return '<div class="blank"></div>';
   const sign = kind === "del" ? "−" : kind === "add" ? "+" : "";
   return (
-    '<div data-old="' +
-    (kind === "add" ? "" : number) +
-    '" class="line ' +
+    "<div" +
+    (kind === "add" || kind === "updated" ? "" : ' data-old="' + number + '"') +
+    ' class="line ' +
     kind +
     '"><span>' +
     number +
@@ -50,7 +50,12 @@ function line(
     "</code></div>"
   );
 }
-export function viewer(before: string, after?: string, path = "") {
+export function viewer(
+  before: string,
+  after?: string,
+  path = "",
+  unified = matchMedia("(max-width:760px)").matches,
+) {
   const language = path.endsWith(".json") ? "json" : "ts";
   const old = highlight(before, language);
   if (!after || before === after)
@@ -64,7 +69,7 @@ export function viewer(before: string, after?: string, path = "") {
   let a = 0,
     b = 0,
     html = "";
-  if (matchMedia("(max-width:760px)").matches) {
+  if (unified) {
     for (const chunk of chunks)
       for (let j = 0; j < chunk.value.length; j++) {
         if (chunk.removed) html += line(old[a], ++a, "del", "");
@@ -77,7 +82,7 @@ export function viewer(before: string, after?: string, path = "") {
     const chunk = chunks[i];
     if (!chunk.added && !chunk.removed) {
       for (let j = 0; j < chunk.value.length; j++)
-        html += line(old[a], ++a) + line(updated[b], ++b);
+        html += line(old[a], ++a) + line(updated[b], ++b, "updated");
     } else {
       const deletes = chunk.removed ? chunk.value.length : 0;
       const adds = chunk.added

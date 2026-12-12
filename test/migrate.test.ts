@@ -534,3 +534,15 @@ describe("real-world billing routes", () => {
     }
   }, 15000);
 });
+
+test("keeps the original 502 branch when the checkout URL is assigned to a local", () => {
+  const before = checkout
+    .replace(
+      "return Response.json({",
+      "const url=checkout.data?.data.attributes.url;\n  if (!url) return new Response(null,{status:502});\n  return Response.json({",
+    )
+    .replace("url: checkout.data?.data.attributes.url", "url");
+  const after = run(before).files[0].after;
+  expect(after).toContain("const url=checkout.checkout_url");
+  expect(after).not.toContain("Missing Dodo checkout URL");
+});
